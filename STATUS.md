@@ -4,7 +4,9 @@
 
 ## Rencana
 
-**Berjalan - updater v0.4.0** - Implementasi dan build lokal selesai. Uji pembaruan nyata memerlukan rilis lebih tinggi, keystore distribusi Android dan HP fisik. Kunci Ed25519 pembaruan sudah disiapkan di GitHub Actions. Tidak ada tag atau rilis baru.
+**Berjalan - rilis publik v0.4.0** - Build distribusi lokal Windows x64 dan Android ARM64. Workflow Actions dibatalkan. Kunci updater publik diganti sebelum rilis pertama dan secret disinkronkan. Build uji lama memerlukan pemasangan manual.
+
+**Berjalan - updater v0.4.0** - Implementasi dan build lokal selesai. Uji pembaruan nyata memerlukan rilis lebih tinggi, keystore distribusi Android dan HP fisik. Kunci Ed25519 pembaruan sudah disiapkan di GitHub Actions. Distribusi mengikuti proses lokal di atas.
 
 **Berjalan - v0.3.0** - Build lokal dan tombol Cek update tersedia. Draft publik menunggu konfigurasi signing dan pengujian distribusi. [Panduan](docs/VERSIONING.md).
 

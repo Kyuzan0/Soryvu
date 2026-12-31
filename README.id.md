@@ -1,5 +1,11 @@
 # Soryvu
 
+## Unduh
+
+[Windows x64](https://github.com/Kyuzan0/Soryvu/releases/download/v0.4.0/soryvu-setup-0.4.0-amd64.exe) | [Android ARM64](https://github.com/Kyuzan0/Soryvu/releases/download/v0.4.0/soryvu-mobile-0.4.0.apk) | [Semua rilis](https://github.com/Kyuzan0/Soryvu/releases)
+
+Pasang rilis publik pertama secara manual jika pernah memakai build uji, termasuk v0.4.0 lokal. APK debug memakai kunci lain. Cadangkan data sebelum mencopot APK debug.
+
 ## Pembaruan
 
 Soryvu memeriksa [GitHub Releases](https://github.com/Kyuzan0/Soryvu/releases) 15 detik setelah dibuka dan setiap enam jam selama berjalan. Nonaktifkan **Cek update otomatis** untuk pemeriksaan manual saja. Saat versi baru muncul di aplikasi, ketuk pemberitahuannya untuk melihat ukuran dan ringkasan rilis. Pilih **Unduh**, **Nanti** atau **Lewati versi**. Ketuk progres untuk membatalkan.

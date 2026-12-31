@@ -10,7 +10,7 @@
 
 ## Build dan distribusi
 
-Workflow Soryvu release dijalankan manual dari main. Push dan tag tidak memublikasikan rilis. Tanpa opsi draft, hasilnya hanya artefak pengujian Actions. Dengan opsi draft, workflow memeriksa versi, menjalankan tes, membuat paket dan menyiapkan draft GitHub Release v<versi> pada commit yang diuji. Publikasi perlu tindakan terpisah dari pengelola. Periksa commit, catatan, checksum dan instalasi kedua platform sebelum menerbitkan. Pertahankan nama aset yang dihasilkan.
+Rilis publik pertama dibangun pada PC pengelola tanpa Actions. Kunci updater baru berlaku mulai paket publik v0.4.0. Build uji sebelumnya harus diganti manual. Workflow Soryvu release dapat dijalankan manual dari main bila diperlukan. Push dan tag tidak memublikasikan rilis. Tanpa opsi draft, hasilnya hanya artefak pengujian Actions. Dengan opsi draft, workflow memeriksa versi, menjalankan tes, membuat paket dan menyiapkan draft GitHub Release v<versi> pada commit yang diuji. Publikasi perlu tindakan terpisah dari pengelola. Periksa commit, catatan, checksum dan instalasi kedua platform sebelum menerbitkan. Pertahankan nama aset yang dihasilkan.
 
 Siapkan Secrets Actions ANDROID_KEYSTORE_BASE64, ANDROID_KEY_ALIAS, ANDROID_KEYSTORE_PASSWORD dan ANDROID_KEY_PASSWORD jika kata sandi kunci berbeda. Cadangkan keystore di luar repositori. Build distribusi harus menggunakan kunci yang sama di setiap versi. APK debug dan distribusi dapat berbeda tanda tangan sehingga tidak bisa dipasang saling menimpa. Cadangkan data sebelum menghapus instalasi lama. Installer Windows belum menggunakan Authenticode.
 
