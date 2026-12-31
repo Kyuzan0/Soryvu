@@ -8,6 +8,16 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-31
+
+### Fixed
+
+- Klien native dan browser kini otomatis terputus saat host mati (12 detik) atau seketika saat sidik jari TLS berubah akibat host dimulai ulang.
+- Status `Reconnecting` tampil dengan warna peringatan (kuning) dan error dengan warna merah pada Desktop dan Mobile, tidak lagi menggantung di hijau `Terhubung`.
+- Timeout `POST /leave` dipersingkat menjadi `400 ms`, `h.ring[0]` dikosongkan saat buffer bergeser, dan `interpolate()` dilindungi guard input kosong/tidak valid.
+- Prototipe `server.js` membatasi byte aktual unggahan chunked 32 MiB, meng-cache `index.html`, menambahkan header CSP/`nosniff`, dan `index.html` melindungi `decodeURIComponent`.
+- Tombol **Muat ulang** daftar speaker WAV tambahan di Desktop kini reaktif (`outputVer`), serta Mobile dilengkapi `statusKind` severity dan tombol **Salin tautan host**.
+
 ## [0.5.1] - 2026-12-31
 
 ### Fixed
