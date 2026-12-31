@@ -9,10 +9,144 @@ import (
 	"github.com/egoist/mygo/plugins/backgroundaudio"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"soryvu/assets"
 	"soryvu/internal/audio"
 	"soryvu/internal/lan"
 	"soryvu/internal/update"
 )
+
+var (
+	mColorBg           = s.Hex("#10161A")
+	mColorCard         = s.Hex("#192329")
+	mColorCardBorder   = s.Hex("#2A3A43")
+	mColorCardSubtle   = s.Hex("#131C21")
+	mColorDivider      = s.Hex("#26353D")
+	mColorInputBg      = s.Hex("#11191E")
+	mColorInputBorder  = s.Hex("#384B55")
+	mColorAccent       = s.Hex("#53D9B0")
+	mColorAccentHover  = s.Hex("#6FE5C2")
+	mColorAccentPress  = s.Hex("#42C49D")
+	mColorAccentText   = s.Hex("#0B241E")
+	mColorAccentTint   = s.RGBA(83, 217, 176, 0.12)
+	mColorAccentLine   = s.RGBA(83, 217, 176, 0.42)
+	mColorText         = s.Hex("#EDF5F4")
+	mColorTextMuted    = s.Hex("#9EB3BC")
+	mColorSecBg        = s.Hex("#23313A")
+	mColorSecHover     = s.Hex("#2C3E49")
+	mColorSecPress     = s.Hex("#1C2830")
+	mColorSecBorder    = s.Hex("#3A4F5A")
+	mColorDangerBg     = s.Hex("#3B1E24")
+	mColorDangerHover  = s.Hex("#4A252D")
+	mColorDangerPress  = s.Hex("#30181D")
+	mColorDangerBorder = s.Hex("#7D3A46")
+	mColorDangerText   = s.Hex("#FFB8C1")
+	mColorInfoBg       = s.RGBA(96, 195, 252, 0.11)
+	mColorInfoBorder   = s.RGBA(96, 195, 252, 0.36)
+	mColorInfoText     = s.Hex("#8ED7FF")
+)
+
+var (
+	mIconWave    = assets.Icon("waveform")
+	mIconShield  = assets.Icon("shield")
+	mIconInfo    = assets.Icon("info")
+	mIconCheck   = assets.Icon("check")
+	mIconSpeaker = assets.Icon("speaker")
+	mIconRadio   = assets.Icon("radio")
+)
+
+func mobileTheme() *ui.Theme {
+	t := ui.DarkTheme().WithAccent(mColorAccent)
+	t.Background = mColorBg
+	t.Surface = mColorSecBg
+	t.SurfaceHover = mColorSecHover
+	t.SurfacePressed = mColorSecPress
+	t.Border = mColorSecBorder
+	t.Text = mColorText
+	t.TextMuted = mColorTextMuted
+	t.AccentText = mColorAccentText
+	return t
+}
+
+func mPrimaryBtn() s.Attr {
+	return s.Of(
+		s.Width(s.Fill),
+		s.Height(46),
+		s.Radius(8),
+		s.Background(mColorAccent),
+		s.TextColor(mColorAccentText),
+		s.FontWeight(s.Semibold),
+		s.FontSize(14),
+		s.Hover(s.Background(mColorAccentHover)),
+		s.Pressed(s.Background(mColorAccentPress)),
+	)
+}
+
+func mSecondaryBtn() s.Attr {
+	return s.Of(
+		s.Width(s.Fill),
+		s.Height(44),
+		s.Radius(8),
+		s.Background(mColorSecBg),
+		s.TextColor(mColorText),
+		s.BorderWidth(1),
+		s.BorderColor(mColorSecBorder),
+		s.FontWeight(s.Medium),
+		s.FontSize(14),
+		s.Hover(s.Background(mColorSecHover)),
+		s.Pressed(s.Background(mColorSecPress)),
+	)
+}
+
+func mDangerBtn() s.Attr {
+	return s.Of(
+		s.Width(s.Fill),
+		s.Height(44),
+		s.Radius(8),
+		s.Background(mColorDangerBg),
+		s.TextColor(mColorDangerText),
+		s.BorderWidth(1),
+		s.BorderColor(mColorDangerBorder),
+		s.FontWeight(s.Medium),
+		s.FontSize(14),
+		s.Hover(s.Background(mColorDangerHover)),
+		s.Pressed(s.Background(mColorDangerPress)),
+	)
+}
+
+func mInputStyle() s.Attr {
+	return s.Of(
+		s.Width(s.Fill),
+		s.Height(44),
+		s.PaddingX(12),
+		s.Radius(8),
+		s.Background(mColorInputBg),
+		s.TextColor(mColorText),
+		s.BorderWidth(1),
+		s.BorderColor(mColorInputBorder),
+		s.FontSize(13),
+		s.FocusWithin(s.BorderColor(mColorAccent)),
+	)
+}
+
+func mCard(fn func()) ui.Element {
+	return ui.Column().Style(
+		s.Width(s.Fill),
+		s.Padding(16),
+		s.Gap(12),
+		s.Background(mColorCard),
+		s.BorderWidth(1),
+		s.BorderColor(mColorCardBorder),
+		s.Radius(12),
+	).Children(fn)
+}
+
+func mSectionLabel(text string) {
+	ui.Text(text).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(mColorTextMuted), s.LetterSpacing(0.6))
+}
+
+func mDivider() {
+	ui.Box().Style(s.Width(s.Fill), s.Height(1), s.Background(mColorDivider))
+}
 
 type mobile struct {
 	updates                            *update.Controller
@@ -35,12 +169,23 @@ type mobile struct {
 }
 
 func newMobile() *mobile {
-	return &mobile{updates: update.New(), visible: ui.NewSignal(false), searching: ui.NewSignal(false), results: ui.NewSignal(new([]lan.Candidate)), hosting: ui.NewSignal(false), hostInfo: ui.NewSignal(""), channel: ui.NewSignal(0),
-		address: ui.NewSignal(""), status: ui.NewSignal("Di host, tekan Tampilkan 60 dtk. Lalu pilih Cari host."),
-		connected: ui.NewSignal(false), paused: ui.NewSignal(false),
-		volume: ui.NewSignal(.5), trim: ui.NewSignal(0.0),
+	return &mobile{
+		updates:   update.New(),
+		visible:   ui.NewSignal(false),
+		searching: ui.NewSignal(false),
+		results:   ui.NewSignal(new([]lan.Candidate)),
+		hosting:   ui.NewSignal(false),
+		hostInfo:  ui.NewSignal(""),
+		channel:   ui.NewSignal(0),
+		address:   ui.NewSignal(""),
+		status:    ui.NewSignal("Di host, tekan Tampilkan 60 dtk. Lalu pilih Cari host."),
+		connected: ui.NewSignal(false),
+		paused:    ui.NewSignal(false),
+		volume:    ui.NewSignal(.5),
+		trim:      ui.NewSignal(0.0),
 	}
 }
+
 func (m *mobile) join() {
 	if m.receiver != nil {
 		return
@@ -58,6 +203,7 @@ func (m *mobile) join() {
 	m.connected.Set(true)
 	m.status.Set(r.Status())
 }
+
 func (m *mobile) stop() {
 	m.clearSearch()
 	m.visible.Set(false)
@@ -82,6 +228,7 @@ func (m *mobile) stop() {
 		m.announced = false
 	}
 }
+
 func (m *mobile) command(cmd mygo.MediaCommand) {
 	if m.host != nil {
 		if cmd == mygo.MediaStop {
@@ -111,6 +258,7 @@ func (m *mobile) command(cmd mygo.MediaCommand) {
 	}
 	m.refresh()
 }
+
 func (m *mobile) event(e backgroundaudio.Event) {
 	if m.host != nil {
 		switch e.Kind {
@@ -139,6 +287,7 @@ func (m *mobile) event(e backgroundaudio.Event) {
 	}
 	m.refresh()
 }
+
 func (m *mobile) refresh() {
 	if m.host != nil {
 		m.hostTick()
@@ -168,27 +317,128 @@ func (m *mobile) refresh() {
 	}
 }
 
-func mediaState(s lan.State, pause bool) mygo.PlaybackState {
-	if pause || s != lan.Receiving {
+func mediaState(st lan.State, pause bool) mygo.PlaybackState {
+	if pause || st != lan.Receiving {
 		return mygo.PlaybackPaused
 	}
 	return mygo.PlaybackPlaying
 }
+
+func (m *mobile) roleKey() string {
+	if m.hosting.Get() {
+		return "host"
+	}
+	if m.connected.Get() {
+		return "receiver"
+	}
+	return "idle"
+}
+
+func (m *mobile) header() {
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12)).Children(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(10)).Children(func() {
+			ui.Box().Style(
+				s.Width(40),
+				s.Height(40),
+				s.Radius(10),
+				s.Background(mColorAccentTint),
+				s.BorderWidth(1),
+				s.BorderColor(mColorAccentLine),
+				s.Align(s.Center),
+				s.Justify(s.Center),
+			).Children(func() {
+				ui.Icon(mIconWave).Style(s.Width(20), s.Height(20), s.TextColor(mColorAccent))
+			})
+			ui.Column().Style(s.Gap(1)).Children(func() {
+				ui.Text("Soryvu").Style(s.FontSize(22), s.FontWeight(s.Bold), s.TextColor(mColorText))
+				ui.Text("Speaker LAN").Style(s.FontSize(12), s.TextColor(mColorTextMuted))
+			})
+		})
+		ui.DynamicOn(m.roleKey, func(role string) {
+			label, ic, bg, bd, fg := "Siaga", mIconSpeaker, mColorSecBg, mColorSecBorder, mColorTextMuted
+			switch role {
+			case "host":
+				label, ic, bg, bd, fg = "Host WAV", mIconRadio, mColorAccentTint, mColorAccentLine, mColorAccent
+			case "receiver":
+				label, ic, bg, bd, fg = "Terhubung", mIconCheck, mColorAccentTint, mColorAccentLine, mColorAccent
+			}
+			ui.Row().Style(
+				s.Gap(6),
+				s.Align(s.Center),
+				s.PaddingX(10),
+				s.PaddingY(5),
+				s.Radius(14),
+				s.Background(bg),
+				s.BorderWidth(1),
+				s.BorderColor(bd),
+			).Children(func() {
+				ui.Icon(ic).Style(s.Width(13), s.Height(13), s.TextColor(fg))
+				ui.Text(label).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(fg))
+			})
+		})
+	})
+}
+
+func (m *mobile) statusBar() {
+	ui.DynamicOn(m.roleKey, func(role string) {
+		bg, bd, fg, ic := mColorInfoBg, mColorInfoBorder, mColorInfoText, mIconInfo
+		if role == "receiver" || role == "host" {
+			bg, bd, fg, ic = mColorAccentTint, mColorAccentLine, mColorAccent, mIconCheck
+		}
+		ui.Row().Style(
+			s.Width(s.Fill),
+			s.PaddingX(12),
+			s.PaddingY(10),
+			s.Gap(10),
+			s.Align(s.Center),
+			s.Radius(10),
+			s.Background(bg),
+			s.BorderWidth(1),
+			s.BorderColor(bd),
+		).Children(func() {
+			ui.Icon(ic).Style(s.Width(15), s.Height(15), s.TextColor(fg), s.Shrink(0))
+			ui.Text(func() string { return m.status.Get() }).Style(s.FontSize(12), s.TextColor(mColorText), s.Grow(1), s.Shrink(1))
+		})
+	})
+}
+
 func (m *mobile) view() {
-	ink := s.Hex("#ECF7F4")
-	mint := s.Hex("#53D9B0")
-	button := s.Of(s.Height(44), s.Radius(10), s.Background(mint), s.TextColor(s.Hex("#102C26")), s.Hover(s.Background(s.Hex("#73EAC7"))))
-	ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(s.Hex("#10181E"))).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Padding(24), s.Gap(16), s.TextColor(ink)).Children(func() {
-			ui.Text("Soryvu").Style(s.FontSize(32), s.FontWeight(s.Bold))
-			ui.Text("Speaker LAN").Style(s.TextColor(mint))
-			ui.Button(m.updates.Label).Style(button).OnClick(m.updates.Check)
-			m.updates.Controls()
-			ui.Column().Style(s.Padding(16), s.Gap(12), s.Background(s.Hex("#1A2830")), s.Radius(14)).Children(func() {
+	ctx := ui.Current()
+	ctx.SetTheme(mobileTheme())
+	safe := ctx.SafeArea().Get()
+	padTop := max(float32(20), safe.Top+12)
+	padBottom := max(float32(28), safe.Bottom+16)
+	padLeft := max(float32(18), safe.Left+14)
+	padRight := max(float32(18), safe.Right+14)
+
+	ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(mColorBg)).Children(func() {
+		ui.Column().Style(
+			s.Width(s.Fill),
+			s.Padding(padTop, padRight, padBottom, padLeft),
+			s.Gap(14),
+			s.TextColor(mColorText),
+		).Children(func() {
+			m.header()
+			m.statusBar()
+
+			// Session Card (adapts cleanly between Idle / Connected / Host WAV)
+			mCard(func() {
 				ui.Show(m.hosting, func() {
-					ui.Text(func() string { return m.hostInfo.Get() })
-					ui.Show(m.visible, func() { ui.Button("Sembunyikan").Style(button).OnClick(func() { m.host.Hide(); m.visible.Set(false) }) }, func() {
-						ui.Button("Tampilkan 60 dtk").Style(button).OnClick(func() {
+					mSectionLabel("HOST WAV AKTIF")
+					ui.Box().Style(
+						s.Width(s.Fill),
+						s.Padding(12),
+						s.Radius(8),
+						s.Background(mColorCardSubtle),
+						s.BorderWidth(1),
+						s.BorderColor(mColorDivider),
+					).Children(func() {
+						ui.Text(func() string { return m.hostInfo.Get() }).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(mColorAccent))
+					})
+					ui.Show(m.visible, func() {
+						ui.Button("Sembunyikan").Style(mSecondaryBtn()).OnClick(func() { m.host.Hide(); m.visible.Set(false) })
+					}, func() {
+						ui.Button("Tampilkan 60 dtk").Style(mSecondaryBtn()).OnClick(func() {
 							if e := m.host.Show(); e != nil {
 								m.status.Set("Discovery gagal. Gunakan alamat manual.")
 								return
@@ -196,64 +446,117 @@ func (m *mobile) view() {
 							m.visible.Set(true)
 						})
 					})
-					ui.Button("Izinkan").Style(button).OnClick(func() { m.decide(true) })
-					ui.Button("Tolak").Style(button).OnClick(func() { m.decide(false) })
-					ui.Button("Pilih WAV").Style(button).OnClick(m.pickTrack)
-					ui.Button("Jeda / lanjut").Style(button).OnClick(func() {
-						if m.start.IsZero() {
-							m.resumeTrack()
-						} else {
-							m.pauseTrack()
-						}
+					ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+						ui.Button("Izinkan").Style(mPrimaryBtn(), s.Grow(1), s.Shrink(1)).OnClick(func() { m.decide(true) })
+						ui.Button("Tolak").Style(mDangerBtn(), s.Grow(1), s.Shrink(1)).OnClick(func() { m.decide(false) })
 					})
-					ui.Button("Tutup host").Style(button).OnClick(func() { m.stop(); m.status.Set("Host ditutup") })
+					mDivider()
+					ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+						ui.Button("Pilih WAV").Style(mSecondaryBtn(), s.Grow(1), s.Shrink(1)).OnClick(m.pickTrack)
+						ui.Button("Jeda / lanjut").Style(mSecondaryBtn(), s.Grow(1), s.Shrink(1)).OnClick(func() {
+							if m.start.IsZero() {
+								m.resumeTrack()
+							} else {
+								m.pauseTrack()
+							}
+						})
+					})
+					ui.Button("Tutup host").Style(mDangerBtn()).OnClick(func() { m.stop(); m.status.Set("Host ditutup") })
 				}, func() {
 					ui.Show(func() bool { return !m.connected.Get() }, func() {
-						ui.Show(m.searching, func() { ui.Text("Mencari selama 3 detik...") }, func() {
-							ui.Button("Cari host").Style(button).OnClick(m.search)
+						mSectionLabel("TEMUKAN ATAU GABUNG HOST")
+						ui.Show(m.searching, func() {
+							ui.Row().Style(s.Width(s.Fill), s.Height(46), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), s.Background(mColorAccentTint), s.BorderWidth(1), s.BorderColor(mColorAccentLine)).Children(func() {
+								ui.Text("Mencari selama 3 detik...").Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(mColorAccent))
+							})
+						}, func() {
+							ui.Button("Cari host").Style(mPrimaryBtn()).OnClick(m.search)
 						})
 						ui.Dynamic(func() {
 							list := *m.results.Get()
 							if len(list) > 0 {
-								ui.Text("Cocokkan sidik jari di layar host sebelum bergabung.")
+								ui.Text("Cocokkan sidik jari di layar host sebelum bergabung.").Style(s.FontSize(12), s.TextColor(mColorTextMuted))
 							}
 							for _, item := range list {
-								ui.Text(item.IP)
-								ui.Text(item.Pin).Style(s.FontSize(14))
-								ui.Button("Cocok, gabung " + item.IP).Style(button).OnClick(func() {
-									m.address.Set(item.IP + "#" + item.Pin)
-									m.join()
+								cand := item
+								ui.Column().Style(
+									s.Width(s.Fill),
+									s.Padding(12),
+									s.Gap(8),
+									s.Radius(8),
+									s.Background(mColorCardSubtle),
+									s.BorderWidth(1),
+									s.BorderColor(mColorAccentLine),
+								).Children(func() {
+									ui.Text(cand.IP).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(mColorText))
+									ui.Text(cand.Pin).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(mColorAccent))
+									ui.Button("Cocok, gabung " + cand.IP).Style(mPrimaryBtn(), s.Height(40)).OnClick(func() {
+										m.address.Set(cand.IP + "#" + cand.Pin)
+										m.join()
+									})
 								})
 							}
 						})
-						ui.Text("Atau masukkan alamat manual")
-						ui.TextInput(m.address).Label("Alamat host").Placeholder("IP#sidik-jari").Style(s.Width(s.Fill), s.TextColor(s.Hex("#102C26")), s.Background(ink))
-						ui.Button("Gabung").Style(button).OnClick(m.join)
-						ui.Button("Host WAV").Style(button).OnClick(m.openHost)
-					}, func() {
-						ui.Show(m.paused, func() { ui.Button("Lanjut").Style(button).OnClick(func() { m.command(mygo.MediaPlay) }) }, func() {
-							ui.Button("Jeda HP").Style(button).OnClick(func() { m.command(mygo.MediaPause) })
+						mDivider()
+						ui.Text("Atau masukkan alamat manual").Style(s.FontSize(12), s.TextColor(mColorTextMuted))
+						ui.TextInput(m.address).Label("Alamat host").Placeholder("IP#sidik-jari").Style(mInputStyle())
+						ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+							ui.Button("Gabung").Style(mSecondaryBtn(), s.Grow(1), s.Shrink(1)).OnClick(m.join)
+							ui.Button("Host WAV").Style(mSecondaryBtn(), s.Grow(1), s.Shrink(1)).OnClick(m.openHost)
 						})
-						ui.Button("Putuskan").Style(button).OnClick(func() { m.command(mygo.MediaStop) })
+					}, func() {
+						mSectionLabel("KONTROL SPEAKER")
+						ui.Show(m.paused, func() {
+							ui.Button("Lanjut").Style(mPrimaryBtn()).OnClick(func() { m.command(mygo.MediaPlay) })
+						}, func() {
+							ui.Button("Jeda HP").Style(mPrimaryBtn()).OnClick(func() { m.command(mygo.MediaPause) })
+						})
+						ui.Button("Putuskan").Style(mDangerBtn()).OnClick(func() { m.command(mygo.MediaStop) })
 					})
 				})
-				ui.Text(func() string { return m.status.Get() }).Style(s.TextColor(ink))
 			})
-			ui.Text(func() string { return fmt.Sprintf("Volume HP · %.0f%%", m.volume.Get()*100) })
-			ui.Slider(m.volume, 0, 1).Style(s.Width(s.Fill))
-			ui.Text(func() string { return fmt.Sprintf("Koreksi tambahan · %+.0f ms", m.trim.Get()) })
-			ui.Slider(m.trim, -10, 350).Style(s.Width(s.Fill))
-			ui.Button("Ganti kanal").Style(button).OnClick(func() {
-				v := (m.channel.Peek() + 1) % 4
-				m.channel.Set(v)
-				if m.receiver != nil {
-					m.receiver.Channel(v)
-				}
+
+			// Audio & Sync Card
+			mCard(func() {
+				mSectionLabel("AUDIO & SINKRONISASI")
+				ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
+					ui.Text("Volume HP").Style(s.FontSize(13), s.TextColor(mColorText))
+					ui.Text(func() string { return fmt.Sprintf("%.0f%%", m.volume.Get()*100) }).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(mColorAccent), s.FontFeatures("tnum"))
+				})
+				ui.Slider(m.volume, 0, 1).Style(s.Width(s.Fill))
+				mDivider()
+				ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
+					ui.Text("Koreksi tambahan").Style(s.FontSize(13), s.TextColor(mColorText))
+					ui.Text(func() string { return fmt.Sprintf("%+.0f ms", m.trim.Get()) }).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(mColorAccent), s.FontFeatures("tnum"))
+				})
+				ui.Slider(m.trim, -10, 350).Style(s.Width(s.Fill))
+				mDivider()
+				ui.Text("Kanal speaker").Style(s.FontSize(13), s.TextColor(mColorText))
+				ui.Segmented(m.channel, lan.Channels[:]...).FillEqually().Label("Kanal")
 			})
-			ui.Text(func() string { return lan.Channels[m.channel.Get()] })
-			ui.Text("TLS 1.3 | Trim -10 hingga +350 ms").Style(s.FontSize(12))
+
+			// App Updates Card
+			mCard(func() {
+				mSectionLabel("PEMBARUAN APLIKASI")
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
+					ui.Column().Style(s.Gap(2), s.Grow(1), s.Shrink(1)).Children(func() {
+						ui.Text("Soryvu v"+update.Version).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(mColorText))
+						ui.Text("Rilis resmi GitHub").Style(s.FontSize(12), s.TextColor(mColorTextMuted))
+					})
+					ui.Button(m.updates.Label).Style(mSecondaryBtn(), s.Width(168), s.Height(38)).OnClick(m.updates.Check)
+				})
+				mDivider()
+				m.updates.Controls()
+			})
+
+			// Security Footer
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(6), s.PaddingTop(2)).Children(func() {
+				ui.Icon(mIconShield).Style(s.Width(13), s.Height(13), s.TextColor(mColorAccent))
+				ui.Text("TLS 1.3 · Trim -10 hingga +350 ms").Style(s.FontSize(12), s.TextColor(mColorTextMuted))
+			})
 		})
 	})
+
 	ui.Watch(func() float64 { return m.volume.Get() }, func(v, _ float64) {
 		if m.receiver != nil {
 			m.receiver.Volume(int(v * 100))
@@ -264,6 +567,11 @@ func (m *mobile) view() {
 	ui.Watch(func() float64 { return m.trim.Get() }, func(v, _ float64) {
 		if m.receiver != nil {
 			m.receiver.Delay(int(v))
+		}
+	})
+	ui.Watch(func() int { return m.channel.Get() }, func(v, _ int) {
+		if m.receiver != nil {
+			m.receiver.Channel(v)
 		}
 	})
 }
@@ -277,7 +585,13 @@ func main() {
 	defer close(done)
 	mygo.App.WhenReady(func() {
 		m.updates.Start(func() bool { return m.host != nil || m.receiver != nil })
-		mygo.NewWindow(mygo.WindowOptions{Title: "Soryvu", Width: 400, Height: 700, Content: ui.View(m.view)})
+		mygo.NewWindow(mygo.WindowOptions{
+			Title:           "Soryvu",
+			Width:           400,
+			Height:          780,
+			BackgroundColor: "#10161A",
+			Content:         ui.View(m.view),
+		})
 		go func() {
 			tick := time.NewTicker(150 * time.Millisecond)
 			defer tick.Stop()
