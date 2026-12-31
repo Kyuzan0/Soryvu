@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="id"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Soryvu · Speaker</title>
+<style>
+*{box-sizing:border-box}body{background:#10181e;color:#edf7f7;font:16px system-ui;margin:0}
+main{max-width:540px;padding:32px 22px;margin:auto}
+header,section{display:flex;justify-content:space-between;align-items:center;gap:10px}
+small,output{font:13px monospace;color:#65e1bd}
+article{border-radius:22px;background:#1a2830;padding:24px;margin:32px 0 24px}
+strong{font:32px monospace;letter-spacing:3px}p{color:#b6ccd5;line-height:1.5;font-size:14px}
+button{background:#53d9b0;color:#102c26;border:none;padding:15px;width:100%;font:bold 16px system-ui;border-radius:12px}
+input{width:100%;accent-color:#53d9b0;margin:18px 0 26px}
+canvas{width:100%;height:74px;margin:18px 0}
+</style>
+<main><header><b style="font-size:26px">Soryvu</b><small>SPEAKER LAN</small></header>
+<article><small>KODE PERANGKAT</small><h1><strong id="code">—</strong></h1>
+<p id="status" role="status">Cocokkan kode dengan host saat bergabung.</p>
+<canvas width="480" height="84"></canvas><button id="join">Aktifkan speaker</button></article>
+<section>Volume lokal<output id="level">50%</output></section>
+<input aria-label="Volume" type="range" id="gain" value="50">
+<label>Kanal <select id="channel"><option>Stereo</option><option>Kiri</option><option>Kanan</option><option>Mono</option></select></label>
+<section>Koreksi otomatis · tambahan<output id="delay">0 ms</output></section>
+<input aria-label="Koreksi waktu" type="range" id="trim" min="-10" max="350" value="0" step="5">
+<p>Biarkan di 0 ms untuk koreksi otomatis. Geser ke kiri hanya jika speaker masih terlambat. Biarkan tab aktif. Untuk Bluetooth atau USB, pilih speaker melalui pengaturan audio perangkat.</p>
+<p>Gunakan jaringan tepercaya. Audio memakai TLS 1.3.</p></main>
+<script>
+const el=id=>document.getElementById(id),msg=t=>el('status').textContent=t
+const canvas=document.querySelector('canvas'),pen=canvas.getContext('2d')
+let ctx,gain,analyser,session='',run=0,epoch=0,seq=0,active=new Set(),samples=[],delta=0,next=0
+function flush(){
+ for(const s of active)s.stop()
+ active.clear();next=0;seq=0
+}
+function draw(){
+ pen.clearRect(0,0,480,84)
+ const data=new Uint8Array(256)
+ if(analyser)analyser.getByteTimeDomainData(data)
+ for(let i=0;i<60;i++){
+ const h=analyser?Math.min(84,3+Math.abs(data[i*4]-128)*2):3
+ pen.fillStyle=h>3?'#53d9b0':'#7195a1';pen.fillRect(i*8,42-h/2,5,h)
+ }
+ if(session)requestAnimationFrame(draw)
+}
+draw()
+el('gain').oninput=()=>{el('level').value=el('gain').value+'%';if(gain)gain.gain.value=+el('gain').value/100}
+el('trim').oninput=()=>{el('delay').value=el('trim').value+' ms';flush()}
+function req(url,key){
+ const c=new AbortController(),timer=setTimeout(()=>c.abort(),2200)
+ return fetch(url,{method:'POST',headers:{'X-Soryvu':'1','X-Session':key},signal:c.signal,keepalive:url==='/leave'}).finally(()=>clearTimeout(timer))
+}
+let liveAbort
+function end(text){
+ liveAbort?.abort()
+ run++
+ if(session)req('/leave',session).catch(()=>{})
+ session='';flush();epoch=0;samples=[];el('code').textContent='—'
+ el('join').textContent='Aktifkan speaker';msg(text)
+}
+function observe(host,t,rtt){
+ samples.unshift({rtt,offset:host-t-rtt/2})
+ if(samples.length>16)samples.pop()
+ const best=samples.reduce((a,b)=>a.rtt<=b.rtt?a:b)
+ if(samples.length===1||Math.abs(best.offset-delta)>150)delta=best.offset
+ else delta+=(best.offset-delta)*.2
+}
+function outputAt(time){
+ const stamp=ctx.getOutputTimestamp?.()
+ if(stamp&&stamp.performanceTime>0&&Math.abs(performance.now()-stamp.performanceTime)<1000){
+  return stamp.contextTime+(time-stamp.performanceTime)/1000
+ }
+ return ctx.currentTime+(time-performance.now())/1000-(ctx.outputLatency||0)-(ctx.baseLatency||0)
+}
+function align(target,previous,duration){
+ const error=target-previous
+ if(!previous||Math.abs(error)>.15)return {at:target,rate:1}
+ const change=Math.abs(error)<.002?0:Math.max(-.01,Math.min(.01,error/(duration*16)))
+ return {at:previous,rate:1-change}
+}
+function queue(p){
+ const raw=p.bytes?null:atob(p.PCM),n=p.bytes?480:raw.length/(p.Channels*2)
+ const buffer=ctx.createBuffer(p.Channels,n,p.Rate)
+ for(let c=0;c<p.Channels;c++){
+ const a=buffer.getChannelData(c)
+ for(let i=0;i<n;i++){
+ const k=(i*p.Channels+c)*2
+ a[i]=p.bytes?p.bytes.getInt16(k,true)/32768:((raw.charCodeAt(k)|raw.charCodeAt(k+1)<<8)<<16>>16)/32768
+ }}
+ const ch=el('channel').selectedIndex
+ if(ch&&p.Channels===2){
+ const left=buffer.getChannelData(0),right=buffer.getChannelData(1)
+ for(let i=0;i<n;i++)left[i]=right[i]=ch===1?left[i]:ch===2?right[i]:(left[i]+right[i])/2
+ }
+ const src=ctx.createBufferSource()
+ src.buffer=buffer;src.connect(gain)
+ const now=ctx.currentTime
+ const target=p.target??outputAt(p.At+(p.HostLag||0)-delta+Number(el('trim').value))
+ let {at,rate}=align(target,next,buffer.duration)
+ if(p.bytes){
+  // The DAC cannot play the past. Keep a short continuous queue instead
+  // of discarding every block on a device with high output latency.
+  if(!next||next<now+.002||next>now+.55||Math.abs(target-next)>.07){
+   if(next>now+.55||next-target>.07){for(const old of active)old.stop();active.clear()}
+   at=Math.max(now+.009,target);rate=1
+  }else{
+   at=next
+   rate=1-Math.max(-.01,Math.min(.01,(target-next)*.7))
+  }
+ }
+ src.playbackRate.value=rate
+ next=at+buffer.duration/rate
+ if(next<=now)return
+ src.onended=()=>active.delete(src)
+ src.start(Math.max(now,at),Math.max(0,(now-at)*rate));active.add(src)
+}
+async function stream(id,key){
+ const controller=new AbortController()
+ liveAbort=controller
+ let checking=false,last=performance.now(),jitter=0,prior,extra=0
+ const tick=setInterval(async()=>{
+  if(checking||id!==run)return
+  checking=true
+  const t=performance.now()
+  try{
+   const r=await req('/frame?push=1',key)
+   if(!r.ok||r.status!==200)throw Error()
+   const p=await r.json()
+   if(id!==run||controller.signal.aborted)return
+   if(p.Epoch!==epoch||p.Mode!=='live'){controller.abort();return}
+   observe(p.Now,t,performance.now()-t)
+   if(p.Seq&&performance.now()-last>2500)controller.abort()
+  }catch{controller.abort()}finally{checking=false}
+ },700)
+ try{
+  const response=await fetch('/stream?epoch='+epoch,{method:'POST',headers:{'X-Soryvu':'1','X-Session':key},signal:controller.signal})
+  if(!response.ok||!response.body)throw Error()
+  const reader=response.body.getReader()
+  let tail=new Uint8Array()
+  while(id===run){
+   const {done,value}=await reader.read()
+   if(done||id!==run)break
+   const bytes=new Uint8Array(tail.length+value.length)
+   bytes.set(tail);bytes.set(value,tail.length)
+   let i=0
+   for(;i+1936<=bytes.length;i+=1936){
+    const header=new DataView(bytes.buffer,i,16)
+    const num=header.getUint32(0,true)
+    const stamp=header.getUint32(4,true)+4294967296*header.getUint32(8,true)
+    const shared=!!header.getUint8(12)
+    const arrival=performance.now()
+    if(arrival+delta-stamp>30)continue
+    if(prior&&num===seq+1){
+     const variation=Math.min(35,Math.abs(arrival-last-(stamp-prior)))
+     jitter+=(variation-jitter)*.08
+    }
+    if(seq&&num!==seq+1)next=0
+    last=arrival;prior=stamp;seq=num
+    const now=ctx.currentTime
+    const desired=outputAt(stamp-delta+Number(el('trim').value))
+    const safety=.009+Math.min(.028,jitter*.002)
+    extra=Math.max(0,extra-.00015,now+safety-desired)
+    const target=desired+extra
+    queue({bytes:new DataView(bytes.buffer,i+16,1920),Channels:2,Rate:48000,target})
+    if(num%25===0)msg((shared?'Sinkron PC + HP':'Siaran cepat')+' · Antrean '+Math.round(Math.max(0,next-ctx.currentTime)*1000)+' ms')
+   }
+   tail=bytes.slice(i)
+  }
+ }catch(err){if(!controller.signal.aborted)throw err}
+ finally{clearInterval(tick);controller.abort();if(id===run){flush();liveAbort=null}}
+}
+async function listen(id,key){
+ while(id===run){
+ let wait=22
+ try{
+ const t=performance.now(),r=await req('/frame?push=1&epoch='+epoch+'&after='+seq,key)
+ if(id!==run)return
+ if(r.status===403)return end('Akses ditolak atau sesi berakhir.')
+ if(r.status===202){msg('Menunggu persetujuan host…');wait=450}
+ else{
+ if(!r.ok)throw Error()
+ const p=await r.json()
+ if(id!==run)return
+ observe(p.Now,t,performance.now()-t)
+ if(epoch!==p.Epoch){flush();epoch=p.Epoch}
+ msg(p.Mode==='idle'?'Terhubung · Menunggu audio':p.Mode==='live'?'Audio sistem · Langsung':'Audio WAV · Terhubung')
+ if(p.Mode==='live'){await stream(id,key);wait=15}
+ else if(p.PCM&&p.Seq>seq){if(seq&&p.Seq!==seq+1)next=0;seq=p.Seq;queue(p);wait=0}
+ else if(p.Mode==='idle')wait=160
+ }
+ }catch(e){if(id!==run)return;flush();samples=[];msg('Koneksi terputus · Mencoba lagi…');wait=650}
+ await new Promise(resolve=>setTimeout(resolve,wait))
+ }}
+el('join').onclick=async()=>{
+ if(session)return end('Speaker dinonaktifkan.')
+ el('join').disabled=true
+ try{
+ if(!ctx){
+ ctx=new (window.AudioContext||window.webkitAudioContext)({latencyHint:"interactive"})
+ gain=ctx.createGain();analyser=ctx.createAnalyser();analyser.fftSize=256
+ gain.connect(analyser);analyser.connect(ctx.destination);el('gain').oninput()
+ }
+ await ctx.resume()
+ const r=await req('/join','')
+ if(!r.ok)throw Error()
+ const obj=await r.json()
+ session=obj.Key;el('code').textContent=obj.Code;el('join').textContent='Putuskan'
+ draw();listen(++run,session)
+ }catch(e){end('Gagal bergabung. Periksa koneksi dan coba lagi.')}
+ finally{el('join').disabled=false}
+}
+window.addEventListener('pagehide',()=>end('Sesi berakhir.'))
+</script></html>

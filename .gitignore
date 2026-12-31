@@ -1,0 +1,100 @@
+# Dependencies
+node_modules/
+
+# Build and test output
+.kit-release/
+.kit-download/
+.kit-previous/
+build/
+coverage/
+dist/
+out/
+
+# Temporary files for version updates
+.projectkit-version.lock
+.projectkit-version-*/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.wrangler/
+playwright-report/
+test-results/
+*.pem
+*.key
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Editors and operating systems
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+
+# Stack-specific (sesuaikan/hapus jika tidak dipakai)
+.next/
+.nuxt/
+.svelte-kit/
+.turbo/
+.vercel/
+.venv/
+venv/
+vendor/
+target/
+
+# Generated MyGo Android project
+/mobile/.mygo/
+
+# Local packaging, signing and audio
+.mygo/
+.gradle/
+local.properties
+keystore.properties
+key.properties
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.der
+*.crt
+*.kdbx
+*.apk
+*.aab
+*.exe
+*.msi
+*.dll
+*.zip
+*.wav
+*.pcm
+*.flac
+*.mp3
+*.m4a
+*.ogg
+*.aac
+*.webm
+*.mp4
+*.pyc
+__pycache__/
+*.prof
+*.test
+*.out
+*.bak
+*.private
+*.secret
+secrets/
+credentials.json
+*.mobileprovision
+
+# Local project documentation
+/docs/

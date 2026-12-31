@@ -1,0 +1,96 @@
+name: Soryvu release
+on:
+  workflow_dispatch:
+    inputs:
+      draft:
+        description: Create a signed Android build and a GitHub draft release
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: soryvu-release
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    timeout-minutes: 45
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify sources
+        run: |
+          npm run verify
+          if ($LASTEXITCODE) { exit 1 }
+          npm run kit:check:strict
+      - id: version
+        run: |
+          $v = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          "version=$v" >> $env:GITHUB_OUTPUT
+      - name: Prepare Android SDK
+        run: |
+          & "$env:ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager.bat" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+          if ($LASTEXITCODE) { exit 1 }
+          "ANDROID_NDK_HOME=$env:ANDROID_HOME/ndk/28.2.13676358" >> $env:GITHUB_ENV
+      - if: ${{ !inputs.draft }}
+        run: npm run build:local
+      - if: inputs.draft
+        name: Build distribution
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          MYGO_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          MYGO_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if (!$env:KEYSTORE -or !$env:KEY_ALIAS -or !$env:MYGO_ANDROID_KEYSTORE_PASSWORD) { throw 'Missing Android signing secrets' }
+          $key = Join-Path $env:RUNNER_TEMP 'soryvu.jks'
+          try {
+            [IO.File]::WriteAllBytes($key,[Convert]::FromBase64String($env:KEYSTORE))
+            $m = Get-Content mobile/mygo.json -Raw | ConvertFrom-Json -AsHashtable
+            $m.android.keystore = $key
+            $m.android.keyAlias = $env:KEY_ALIAS
+            $m | ConvertTo-Json -Depth 10 | Set-Content mobile/mygo.json
+            ./scripts/build-soryvu.ps1 -Distribution
+          } finally {
+            Remove-Item -LiteralPath $key -ErrorAction SilentlyContinue
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: soryvu
+          path: build/${{ inputs.draft && 'release' || 'local' }}/v${{ steps.version.outputs.version }}/assets/
+          if-no-files-found: error
+  draft:
+    needs: build
+    if: inputs.draft
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: soryvu
+          path: packages
+      - name: Create draft only
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.build.outputs.version }}
+        run: |
+          set -euo pipefail
+          cd packages
+          sed -i 's/\r$//' SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+          gh release create "v$V" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "Soryvu v$V" --generate-notes "soryvu-setup-$V-amd64.exe" "soryvu-mobile-$V.apk" SHA256SUMS.txt

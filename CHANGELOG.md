@@ -1,0 +1,70 @@
+# Changelog
+
+Semua perubahan penting pada proyek ini dicatat di file ini.
+
+Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan versi mengikuti [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+<!-- Kategori standar: Added, Changed, Deprecated, Removed, Fixed, Security -->
+
+## [Unreleased]
+
+### Fixed
+
+- Inisialisasi ProjectKit menyelaraskan manifest tambahan saat mereset changelog. Pemeriksaan versi menolak manifest tambahan tanpa versi.
+
+## [0.3.0] - 2026-12-31
+
+### Distribution
+
+- Versi Windows dan Android mengikuti changelog. Tombol cek pembaruan menggunakan GitHub Releases publik. Build distribusi menghasilkan installer, APK bertanda tangan dan SHA-256.
+
+### Discovery
+
+- Host Windows dan Android mengumumkan kehadiran selama 60 detik hanya atas perintah pengguna. Android mencari selama 3 detik saat tombol ditekan. Sambungan tetap memakai TLS dan persetujuan host.
+
+### Security
+
+- TLS wajib dan pemeriksaan sidik jari host native. Receiver lama perlu diperbarui.
+
+### Fixed
+
+- Monitor PC, batas trim live, pemulihan stream dan status pemutaran Android.
+
+### Added
+
+- Host WAV Android, pilihan kanal audio, pencarian DNS lokal dan koneksi loopback USB via ADB.
+- Buffer adaptif untuk jalur langsung, saran trim kalibrasi dan tes Go dalam verifikasi lokal.
+
+## [0.2.0] - 2026-12-31
+
+### Receiver Android
+
+- Receiver LAN MyGo Native dengan kontrol media, jeda lokal, trim dan pemulihan koneksi melalui mesin Go yang sama.
+
+### Perencanaan
+
+- Rencana receiver native Android dengan pemutaran layar terkunci di docs/planning/MOBILE.md.
+
+### Latensi siaran
+
+- Blok PCM biner 10 ms dan antrean adaptif browser menggantikan polling blok 80 ms pada audio sistem.
+- Mode Sinkron PC + HP dengan VB-CABLE, monitor lokal, indikator sinyal dan pintasan mixer.
+
+### Changed
+
+- Koreksi waktu LAN otomatis pada pemutar desktop dan browser. Slider mengatur selisih tambahan.
+
+### Added
+
+- Host LAN dengan persetujuan, streaming WAV dan sistem, receiver desktop dan browser.
+- Keluaran WinMM tambahan dan alat ukur kalibrasi stereo.
+
+### Added
+
+- Pemutar WAV desktop MyGo Native dengan pulsa uji, volume lokal dan pengujian WASAPI.
+
+## [0.1.0] - 2026-12-31
+
+### Added
+
+- Inisialisasi proyek Soryvu.
