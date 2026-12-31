@@ -68,6 +68,12 @@ jobs:
           } finally {
             Remove-Item -LiteralPath $key -ErrorAction SilentlyContinue
           }
+      - if: inputs.draft
+        name: Sign update packages
+        env:
+          SORYVU_UPDATE_SIGNING_KEY: ${{ secrets.SORYVU_UPDATE_SIGNING_KEY }}
+          V: ${{ steps.version.outputs.version }}
+        run: node scripts/sign-updates.mjs "build/release/v$env:V/assets"
       - uses: actions/upload-artifact@v4
         with:
           name: soryvu
@@ -93,4 +99,4 @@ jobs:
           cd packages
           sed -i 's/\r$//' SHA256SUMS.txt
           sha256sum --check SHA256SUMS.txt
-          gh release create "v$V" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "Soryvu v$V" --generate-notes "soryvu-setup-$V-amd64.exe" "soryvu-mobile-$V.apk" SHA256SUMS.txt
+          gh release create "v$V" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft --title "Soryvu v$V" --generate-notes "soryvu-setup-$V-amd64.exe" "soryvu-mobile-$V.apk" "soryvu-setup-$V-amd64.exe.sig" "soryvu-mobile-$V.apk.sig" SHA256SUMS.txt

@@ -16,6 +16,10 @@ Siapkan Secrets Actions ANDROID_KEYSTORE_BASE64, ANDROID_KEY_ALIAS, ANDROID_KEYS
 
 ## Pembaruan aplikasi
 
-Cek update meminta metadata [rilis stabil terbaru](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) saat tombol ditekan. GitHub menerima permintaan HTTPS tanpa token. Tidak ada proxy pribadi, pengiriman audio, penggantian executable atau penghentian sesi. Aplikasi hanya menawarkan versi lebih tinggi dengan aset platform yang sesuai. Peramban mengunduh dari Kyuzan0/Soryvu. Verifikasi SHA-256 unduhan dengan Get-FileHash dan SHA256SUMS.txt sebelum instalasi. Checksum mendeteksi kesalahan transfer, bukan bukti identitas penerbit.
+Kedua platform memeriksa [rilis stabil terbaru](https://docs.github.com/en/rest/releases/releases#get-the-latest-release) setelah 15 detik dan setiap enam jam saat aplikasi berjalan. Pemeriksaan otomatis dapat dimatikan. Permintaan HTTPS ke GitHub tidak menyertakan token atau audio. Preferensi lokal menyimpan versi yang dilewati dan waktu pengingat enam jam. Pemeriksaan manual tetap tersedia. Hanya versi lebih tinggi dengan paket sesuai platform yang ditawarkan.
+
+Workflow draft memerlukan secret SORYVU_UPDATE_SIGNING_KEY berisi kunci Ed25519 PKCS#8 DER dalam Base64. Kunci publik mentah Base64 ada di internal/update/public.txt. Skrip scripts/sign-updates.mjs menandatangani teks UTF-8 tanpa baris baru dengan format Soryvu-v1 <nama-aset> <sha256-heksadesimal-huruf-kecil>. Unggah tanda tangan biner sebagai nama-aset.sig bersama setiap paket. Jangan mengganti secret tanpa merencanakan transisi kunci klien. GitHub tidak menyediakan ekspor nilai secret. Kunci ini terpisah dari keystore Android.
+
+Paket diunduh setelah persetujuan. Aplikasi memeriksa ukuran dan tanda tangan saat unduh serta sebelum membuka installer. Unduhan gagal atau dibatalkan dibersihkan. Tombol Pasang menunggu sesi LAN dan pemutaran berakhir. Installer Windows menawarkan peluncuran kembali. Android membuka konfirmasi sistem. Penolakan izin memerlukan tindakan pengguna. Versi sebelum 0.4.0 perlu memasang versi dengan updater ini terlebih dahulu.
 
 Bila ada regresi, siapkan versi perbaikan dengan nomor lebih tinggi dan kunci yang sama. Jangan menimpa paket lama. Pengaturan generik release.enabled ProjectKit tetap nonaktif. Workflow Soryvu melakukan build native sendiri.

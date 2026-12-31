@@ -15,6 +15,7 @@ import (
 )
 
 type mobile struct {
+	updates                            *update.Controller
 	visible, searching                 *ui.Signal[bool]
 	results                            *ui.Signal[*[]lan.Candidate]
 	searchID                           int
@@ -34,7 +35,7 @@ type mobile struct {
 }
 
 func newMobile() *mobile {
-	return &mobile{visible: ui.NewSignal(false), searching: ui.NewSignal(false), results: ui.NewSignal(new([]lan.Candidate)), hosting: ui.NewSignal(false), hostInfo: ui.NewSignal(""), channel: ui.NewSignal(0),
+	return &mobile{updates: update.New(), visible: ui.NewSignal(false), searching: ui.NewSignal(false), results: ui.NewSignal(new([]lan.Candidate)), hosting: ui.NewSignal(false), hostInfo: ui.NewSignal(""), channel: ui.NewSignal(0),
 		address: ui.NewSignal(""), status: ui.NewSignal("Di host, tekan Tampilkan 60 dtk. Lalu pilih Cari host."),
 		connected: ui.NewSignal(false), paused: ui.NewSignal(false),
 		volume: ui.NewSignal(.5), trim: ui.NewSignal(0.0),
@@ -181,7 +182,8 @@ func (m *mobile) view() {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(24), s.Gap(16), s.TextColor(ink)).Children(func() {
 			ui.Text("Soryvu").Style(s.FontSize(32), s.FontWeight(s.Bold))
 			ui.Text("Speaker LAN").Style(s.TextColor(mint))
-			ui.Button("v" + update.Version + " | Cek update").Style(button).OnClick(update.Check)
+			ui.Button(m.updates.Label).Style(button).OnClick(m.updates.Check)
+			m.updates.Controls()
 			ui.Column().Style(s.Padding(16), s.Gap(12), s.Background(s.Hex("#1A2830")), s.Radius(14)).Children(func() {
 				ui.Show(m.hosting, func() {
 					ui.Text(func() string { return m.hostInfo.Get() })
@@ -274,6 +276,7 @@ func main() {
 	done := make(chan struct{})
 	defer close(done)
 	mygo.App.WhenReady(func() {
+		m.updates.Start(func() bool { return m.host != nil || m.receiver != nil })
 		mygo.NewWindow(mygo.WindowOptions{Title: "Soryvu", Width: 400, Height: 700, Content: ui.View(m.view)})
 		go func() {
 			tick := time.NewTicker(150 * time.Millisecond)
@@ -288,6 +291,7 @@ func main() {
 			}
 		}()
 	})
+	defer m.updates.Stop()
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}

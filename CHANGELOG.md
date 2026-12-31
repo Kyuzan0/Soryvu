@@ -8,6 +8,13 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-31
+
+### Updates
+
+- Pemberitahuan update otomatis, catatan rilis, pengingat, lewati versi dan unduhan dengan progres pada Windows dan Android.
+- Verifikasi tanda tangan Ed25519 per aset sebelum instalasi, cek ulang saat memasang, dan blokir instalasi selama sesi audio.
+
 ### Fixed
 
 - Inisialisasi ProjectKit menyelaraskan manifest tambahan saat mereset changelog. Pemeriksaan versi menolak manifest tambahan tanpa versi.

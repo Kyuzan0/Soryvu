@@ -1,4 +1,4 @@
-// Package update checks public releases on explicit user request.
+// Package update checks public releases and validates platform metadata.
 package update
 
 import (
@@ -8,13 +8,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"runtime"
+
 	"strconv"
 	"strings"
-	"sync/atomic"
-	"time"
-
-	"github.com/egoist/mygo"
 )
 
 const repo = "Kyuzan0/Soryvu"
@@ -33,7 +29,6 @@ var Version = func() string {
 	}
 	return m.Version
 }()
-var busy atomic.Bool
 
 // Match MyGo's Android versionCode without collisions between components.
 func code(v string) (int, bool) {
@@ -52,7 +47,10 @@ func code(v string) (int, bool) {
 	return n, n > 0
 }
 
-type offer struct{ version, url string }
+type offer struct {
+	version, url, name, notes string
+	size                      int64
+}
 
 func check(client *http.Client, platform string) (offer, error) {
 	res, e := client.Get(api)
@@ -71,6 +69,7 @@ func check(client *http.Client, platform string) (offer, error) {
 	}
 	var r struct {
 		Tag               string `json:"tag_name"`
+		Body              string
 		Draft, Prerelease bool
 		Assets            []struct {
 			Name, State string
@@ -92,40 +91,9 @@ func check(client *http.Client, platform string) (offer, error) {
 		name = "soryvu-mobile-" + v + ".apk"
 	}
 	for _, a := range r.Assets {
-		if a.Name == name && a.State == "uploaded" && a.Size > 0 {
-			return offer{v, releases + "/download/v" + v + "/" + name}, nil
+		if a.Name == name && a.State == "uploaded" && a.Size > 0 && a.Size <= maxPackage {
+			return offer{v, releases + "/download/v" + v + "/" + name, name, r.Body, a.Size}, nil
 		}
 	}
 	return offer{}, errors.New("Paket untuk perangkat ini belum tersedia.")
-}
-func Check() {
-	if !busy.CompareAndSwap(false, true) {
-		return
-	}
-	go func() {
-		o, e := check(&http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, runtime.GOOS)
-		mygo.RunOnMain(func() {
-			defer busy.Store(false)
-			opts := mygo.MessageOptions{Title: "Soryvu v" + Version, Message: "Anda sudah memakai versi terbaru.", Buttons: []string{"Tutup"}}
-			if e != nil {
-				opts.Message = e.Error()
-			} else if o.url != "" {
-				opts.Message = "Soryvu v" + o.version + " tersedia"
-				opts.Detail = "Unduh melalui browser dan pasang setelah sesi audio selesai."
-				opts.Buttons = []string{"Unduh", "Catatan rilis", "Nanti"}
-				opts.CancelButton = 2
-			}
-			result, err := mygo.Dialog.Message(opts)
-			if err != nil || o.url == "" || result.Button < 0 || result.Button > 1 {
-				return
-			}
-			url := o.url
-			if result.Button == 1 {
-				url = releases + "/tag/v" + o.version
-			}
-			if mygo.Shell.OpenExternal(url) != nil {
-				mygo.Dialog.Message(mygo.MessageOptions{Message: "Buka " + releases + " di browser."})
-			}
-		})
-	}()
 }
