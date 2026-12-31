@@ -15,15 +15,17 @@ Pasang rilis publik pertama secara manual jika pernah memakai build uji, termasu
 
 ## Pembaruan
 
-Soryvu memeriksa [GitHub Releases](https://github.com/Kyuzan0/Soryvu/releases) 15 detik setelah dibuka dan setiap enam jam selama berjalan. Nonaktifkan **Cek update otomatis** untuk pemeriksaan manual saja. Saat versi baru muncul di aplikasi, ketuk pemberitahuannya untuk melihat ukuran dan ringkasan rilis. Pilih **Unduh**, **Nanti** atau **Lewati versi**. Ketuk progres untuk membatalkan.
+Soryvu memeriksa [GitHub Releases](https://github.com/Kyuzan0/Soryvu/releases) 15 detik setelah dibuka dan setiap enam jam selama berjalan (dengan fallback redirect publik `releases/latest` bila kuota API GitHub dibatasi). Nonaktifkan **Cek update otomatis** di halaman **Pengaturan** untuk pemeriksaan manual saja. Saat versi baru tersedia, modal pembaruan in-app menampilkan perubahan versi, ukuran, dan catatan rilis. Pilih **Unduh**, **Nanti**, atau **Lewati versi**.
 
-Sebelum memasang, hentikan pemutaran dan putuskan sesi LAN. Windows menawarkan menjalankan aplikasi kembali di akhir installer. Android memerlukan konfirmasi sistem, dan mungkin meminta izin memasang aplikasi dari Soryvu. APK lokal menggunakan kunci debug.
+Sebelum memasang, hentikan pemutaran dan putuskan sesi LAN. Windows menawarkan menjalankan aplikasi kembali di akhir installer. Android memerlukan konfirmasi sistem dan mungkin meminta izin memasang aplikasi dari Soryvu. Build uji/debug memakai kunci berbeda dari rilis publik.
 
 ## Desktop Windows x64
 
-Buka `build/local/v0.4.0/desktop/windows-amd64/Soryvu.exe`. Klik **Audio uji** lalu **Putar / Jeda** untuk mendengar satu pulsa setiap detik selama 12 detik. Mulai dengan volume rendah. Gunakan **Pilih WAV** untuk PCM 16-bit, mono atau stereo, 8–192 kHz, maksimal 128 MiB. **Berhenti** mengembalikan posisi ke awal. Volume hanya berlaku untuk pemutar ini.
+Buka `build/windows-amd64/Soryvu.exe` (atau aset rilis di `build/release/v0.5.4/desktop/windows-amd64/Soryvu.exe`). Aplikasi Desktop memakai antarmuka **WinUI 3 Fluent Dark** (Windows 11 Mica, **Sidebar** 4 halaman: *Pemutar*, *Host LAN*, *Speaker LAN*, *Pengaturan*) serta **system tray dinamis** (*Siaga*, *Memutar*, *Host LAN*, *Speaker LAN*).
 
-Build dari sumber dengan Go 1.27.5 dan MyGo v1.0.0-beta.19 menggunakan `npm run build:local`. Jalankan langsung dengan `go run .`. Jalankan `npm run verify` untuk menguji proyek. Lihat [desain](DESIGN.md) dan [progres](STATUS.md).
+Klik **Audio uji** lalu **Putar / Jeda** untuk mendengar satu pulsa setiap detik selama 12 detik. Mulai dengan volume rendah. Gunakan **Pilih WAV** untuk PCM 16-bit, mono atau stereo, 8–192 kHz, maksimal 128 MiB. **Berhenti** mengembalikan posisi ke awal. Volume hanya berlaku untuk pemutar ini.
+
+Build dari sumber dengan Go 1.27.5, Node.js 22+, dan MyGo v1.0.0-beta.19 menggunakan `npm run build:local` (PowerShell) atau `go tool mygo build`. Jalankan langsung dengan `go run .`. Setelah mengubah ikon SVG di `assets/app/` atau `assets/tray/`, jalankan `go run ./tools/assets`. Jalankan `npm run verify` untuk menguji proyek. Lihat [desain](DESIGN.md) dan [progres](STATUS.md).
 
 ## Menghubungkan speaker
 
@@ -58,7 +60,7 @@ PC dan HP mengikuti target pemutaran bersama 160 ms setelah awal blok. Ini menam
 
 ### Mode cepat
 
-Untuk seluruh keluaran default Windows tanpa mengganti rute, gunakan **Siarkan sistem**. Speaker PC tetap langsung berbunyi. Target awal HP 55 ms dengan penyesuaian buffer. Selisih aktual bergantung pada jaringan dan perangkat. Jangan membuka receiver di PC sumber untuk mode ini karena bisa menimbulkan gema.
+Untuk seluruh keluaran default Windows tanpa mengganti rute, gunakan **Siarkan sistem**. Speaker PC tetap langsung berbunyi. Seluruh penerima native (Desktop/Android) dan browser memakai target global tetap (`+55 ms` di atas `DirectLead`) dengan warmup sinkronisasi jam 5 probe cepat tanpa drift buffer adaptif per perangkat. Selisih fisik antar speaker bergantung pada latensi DAC/perangkat masing-masing. Bila host mati atau dimulai ulang (sidik jari TLS berubah), klien otomatis terputus. Jangan membuka receiver di PC sumber untuk mode ini karena bisa menimbulkan gema.
 
 **Bluetooth dan kabel** — Sambungkan speaker di Windows terlebih dahulu. Tombol **Mixer Windows** membuka pengaturan audio per aplikasi. Tekan **Speaker WAV +** berulang kali untuk memilih satu keluaran WAV tambahan selain speaker utama atau kembali ke Nonaktif. Hindari memilih speaker utama dua kali. Slider di sebelah nama perangkat mengatur volume salinan. Untuk ponsel, Ethernet, Wi-Fi, USB tethering dan Bluetooth PAN hanya dapat dipakai jika keduanya memiliki IP privat yang saling terjangkau. Belum ada protokol Bluetooth atau USB langsung antaraplikasi.
 
@@ -90,3 +92,7 @@ Latensi keluaran dan pergeseran jam audio selama pemutaran belum dikoreksi.
 
 Uji manual otomatis dengan Python Playwright dan Edge pada server terpisah di port 14317.
 Atur SORYVU_PORT=14317 untuk proses Node pengujian lalu jalankan python test_lan.py.
+
+## Lisensi
+
+Proyek ini dirilis di bawah [Lisensi MIT](LICENSE).

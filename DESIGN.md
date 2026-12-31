@@ -4,7 +4,7 @@
 
 ## Keputusan UI desktop
 
-Soryvu memakai MyGo Native dengan paket Go `ui`. Tampilan memanggil layanan sesi melalui API Go. Pemrosesan audio dan jaringan berjalan terpisah dari pembaruan tampilan. Saat jendela diminimalkan, hentikan pembaruan visual yang tidak diperlukan dan uji bahwa audio tetap berjalan.
+Soryvu memakai MyGo Native dengan paket Go `ui` bergaya **WinUI 3 Fluent Dark** (aksen `#53D9B0`, `VibrancyMica`, `TitleBarHidden`, `StateKey: "main"`, **Sidebar** 4 halaman: *Pemutar*, *Host LAN*, *Speaker LAN*, *Pengaturan*, serta system tray dinamis). Tampilan memanggil layanan sesi melalui API Go. Pemrosesan audio dan jaringan berjalan terpisah dari pembaruan tampilan. Saat jendela diminimalkan, hentikan pembaruan visual yang tidak diperlukan dan uji bahwa audio tetap berjalan.
 
 Bandingkan RAM, CPU, waktu buka dan ukuran executable untuk build rilis saat diam, streaming dan diminimalkan. Catat perangkat serta versi build. Angka performa dari diskusi awal hanya perkiraan.
 
@@ -16,11 +16,14 @@ Host menjalankan jalur pemutaran lokal dengan jadwal yang sama. Satu proses Go p
 
 | Komponen | Tanggung jawab |
 | --- | --- |
-| main.go dan network.go | UI MyGo Native, pemilihan peran dan kontrol |
-| internal/audio | WAV, visualisasi, WASAPI dan satu salinan WinMM |
-| internal/lan | Host HTTPS, sesi, waktu, loopback, penerima Go dan halaman ponsel |
-| cmd/calibrate | Pembuatan dan analisis pulsa stereo |
-| tests/browser.py | Uji penerima dengan dua konteks Edge |
+| `main.go`, `network.go`, `theme.go`, `tray.go` | Shell WinUI 3 MyGo Native, token tema, 4 halaman, dan system tray dinamis |
+| `mobile/` | Aplikasi receiver & Host WAV Android ARM64 (MyGo Native + `backgroundaudio`) |
+| `assets/` & `tools/assets/` | Ikon aplikasi, 34 ikon UI SVG, 4 ikon tray, banner, dan generator PNG |
+| `internal/audio` | Validasi WAV, visualisasi peak, WASAPI, dan satu salinan WinMM (`sync.Once` stop) |
+| `internal/lan` | Host HTTPS, sesi TLS 1.3, waktu/warmup jam, loopback, penerima Go, discovery UDP 4319, dan halaman browser |
+| `internal/update` | Pemeriksa rilis GitHub (fallback redirect `releases/latest`), verifikasi Ed25519, `InfoBar`, dan modal in-app `ui.Dialog` |
+| `cmd/calibrate` | Pembuatan dan analisis pulsa stereo |
+| `tests/browser.py` | Uji penerima dengan dua konteks Edge |
 
 ## Transport dan waktu
 
@@ -28,7 +31,7 @@ HTTPS lokal di atas TCP memungkinkan browser menerima blok dari proses Go yang s
 
 Penerima mengestimasi perbedaan jam dari waktu pulang-pergi permintaan singkat. Saat file mulai, host memberi waktu 800 ms untuk mengisi buffer. Penerima yang terlambat meminta posisi berjalan. Pergantian generasi membuang antrean lama. Penerima desktop membatasi pembacaan awal decoder MyGo. Browser memakai Web Audio. Koreksi manual -10 sampai +350 ms mengompensasi latensi perangkat berbeda. Penyelarasan fisik masih harus diukur.
 
-Siaran sistem memakai WASAPI 48 kHz stereo. Berbeda dari WAV, jalur ini mengirim aliran HTTPS biner kontinu dengan blok 10 ms, 16 byte metadata dan 1.920 byte PCM. Permintaan kontrol berkala memperbarui estimasi waktu dan izin. Host menyimpan maksimal 24 blok dan membuang antrean tertinggal. Mode cepat menargetkan 55 ms untuk browser, dengan penambahan adaptif bila tidak cukup. Receiver desktop memberi tambahan 55 ms pada mode cepat untuk mixer. Mode sinkron memakai keluaran virtual VB-CABLE sebagai sumber terpisah dan menjadwalkan monitor lokal serta HP pada 160 ms. Perubahan perangkat default ke kabel yang sama akan menghentikan sesi sinkron untuk mencegah umpan balik.
+Siaran sistem memakai WASAPI 48 kHz stereo. Berbeda dari WAV, jalur ini mengirim aliran HTTPS biner kontinu dengan blok 10 ms, 16 byte metadata dan 1.920 byte PCM. Saat memasuki mode `live`, penerima menjalankan warmup sinkronisasi jam 5 probe cepat (`25 ms`) lalu heartbeat setiap `500 ms` dengan pembulatan `math.Round(clock.offset)`. Host menyimpan maksimal 24 blok (slot lama dikosongkan) dan membuang antrean tertinggal. Pada jalur langsung (`Siarkan sistem`), penerima native dan browser memakai offset global tetap `+55 ms` di atas `DirectLead` tanpa buffer adaptif per perangkat. Mode sinkron memakai keluaran virtual VB-CABLE sebagai sumber terpisah dan menjadwalkan monitor lokal serta HP pada `160 ms`. Perubahan perangkat default ke kabel yang sama akan menghentikan sesi sinkron untuk mencegah umpan balik. Bila host mati (12 detik tanpa respons) atau dimulai ulang (sidik jari TLS berubah), penerima otomatis memutus sesi.
 
 Salinan WAV lokal memakai empat buffer WinMM dan pengali volume terpisah. Pengujian tidak menjamin waktu identik pada perangkat Bluetooth.
 
@@ -38,7 +41,7 @@ Mode lokal tidak membuka port. Discovery bersifat manual. Host dapat mengumumkan
 
 ## Projectkit
 
-Profil go sudah digabung. Jalankan npm run verify dan npm run kit:check:strict. Rilis serta deploy otomatis tetap nonaktif. Prototipe Node di port 4317 terpisah dari desktop.
+Profil `go` sudah digabung. Jalankan `npm run verify`, `npm run kit:docs`, `npm run kit:check`, dan `npm run kit:check:strict`. Build lokal Windows memakai `npm run build:local` (`scripts/build-soryvu.ps1`). Prototipe Node di port 4317 (`server.js` / `index.html`) terpisah dari aplikasi desktop.
 
 ## Koreksi otomatis
 

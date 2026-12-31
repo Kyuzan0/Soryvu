@@ -60,9 +60,11 @@ Gunakan template di [.github/pull_request_template.md](.github/pull_request_temp
 
 ```bash
 npm run verify
+npm run kit:docs
+npm run kit:check:strict
 ```
 
-Hubungkan `lint`, `typecheck`, unit/integration test, dan `build` yang berlaku ke `verify` setelah stack aplikasi tersedia. Untuk rilis, ikuti checklist rilis (lokal `docs/RELEASE-CHECKLIST.md`).
+`npm run verify` sudah mencakup pemeriksaan sintaks skrip ProjectKit, 32 tes kit, `kit:check`, `kit:docs`, `kit:ci`, `go test ./...`, dan `go vet ./...`. Untuk rilis, ikuti checklist rilis (lokal `docs/RELEASE-CHECKLIST.md`).
 
 ## Definition of Done
 

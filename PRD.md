@@ -1,6 +1,6 @@
 # PRD — Soryvu
 
-Draf diskusi, 31 Desember 2026 · [Desain](DESIGN.md)
+Baseline v0.5.4 · 31 Desember 2026 · [Desain](DESIGN.md)
 
 ## Tujuan
 
@@ -8,9 +8,10 @@ Pengguna yang punya beberapa perangkat dapat memakai speaker masing-masing untuk
 
 ## Keputusan yang sudah dibuat
 
-- Core memakai Go dan aplikasi desktop memakai framework [MyGo](https://github.com/egoist/mygo) dengan UI native melalui paket `ui`. Seluruh antarmuka desktop ditulis dalam Go.
-- Perangkat dapat memakai Wi-Fi, Ethernet, atau kombinasi keduanya pada jaringan lokal yang sama. Komunikasi langsung antarperangkat harus diizinkan.
-- Bluetooth dan kabel tetap masuk rencana. Jenis kabel selain Ethernet perlu diperjelas.
+- Core memakai Go 1.27.5 dan aplikasi desktop (Windows x64) serta mobile (Android ARM64) memakai framework [MyGo](https://github.com/egoist/mygo) dengan UI native melalui paket `ui` bergaya **WinUI 3 Fluent Dark**.
+- Perangkat dapat memakai Wi-Fi, Ethernet, tethering USB/Bluetooth PAN pada jaringan lokal yang sama (atau USB loopback via `adb reverse`). Komunikasi langsung memakai TLS 1.3 dengan verifikasi sidik jari SHA-256.
+- Distribusi resmi diterbitkan lewat [GitHub Releases](https://github.com/Kyuzan0/Soryvu/releases) dengan verifikasi tanda tangan Ed25519 dan pembaruan dalam aplikasi.
+- Lisensi proyek menggunakan [MIT](LICENSE).
 
 ## Kebutuhan fungsional
 
