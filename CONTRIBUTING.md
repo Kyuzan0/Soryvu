@@ -2,9 +2,9 @@
 
 ## Sebelum mulai
 
-1. Pastikan kebutuhan atau masalah memiliki konteks dan acceptance criteria (jika memakai alur sprint, pastikan item berstatus `Ready` di Product Backlog [docs/planning/BACKLOG.md](docs/planning/BACKLOG.md) dan telah ditarik ke Sprint Backlog aktif).
+1. Pastikan kebutuhan atau masalah memiliki konteks dan acceptance criteria (jika memakai alur sprint, pastikan item berstatus `Ready` di Product Backlog `docs/planning/BACKLOG.md` dan telah ditarik ke Sprint Backlog aktif).
 2. Baca bagian [PRD.md](PRD.md) dan [DESIGN.md](DESIGN.md) yang relevan.
-3. Untuk keputusan besar atau sulit dibalik, buat ADR dari [docs/adr/0000-template.md](docs/adr/0000-template.md) (lihat [docs/adr/README.md](docs/adr/README.md)).
+3. Untuk keputusan besar atau sulit dibalik, buat ADR dari `docs/adr/0000-template.md` (lihat `docs/adr/README.md`).
 
 ## Branch dan commit
 
@@ -39,7 +39,7 @@ Kontrol opsional hook:
 - `AUTO_RELEASE_DRY_RUN=1`: menampilkan pratinjau kenaikan versi tanpa menulis atau men-stage file.
 - `versionSync.skipCommitTypes` di `kit.config.json`: daftar tipe Conventional Commit non-breaking (mis. `["docs", "chore", "test", "ci", "style"]`) yang tidak memicu kenaikan versi. Commit `Merge`, `Revert`, `fixup!`, `squash!`, `chore(release):`, dan `release:` otomatis dilewati kecuali `AUTO_RELEASE_TYPE` ditentukan.
 
-Untuk rilis eksplisit ikuti [checklist rilis](docs/RELEASE-CHECKLIST.md) dan stage semua hasilnya. Versi yang sudah lebih tinggi dari HEAD dipertahankan.
+Untuk rilis eksplisit jalankan `npm run verify` dan `npm run kit:check:strict` dan stage semua hasilnya. Versi yang sudah lebih tinggi dari HEAD dipertahankan.
 
 Commit tanpa perubahan staged tidak memicu kenaikan. Hindari commit dengan argumen path. Jika commit batal setelah pre-commit, periksa index dan perubahan versi sebelum mencoba lagi. Untuk mematikan instalasi kit, periksa bahwa `git config --local --get core.hooksPath` masih bernilai `.githooks`, lalu jalankan `git config --local --unset core.hooksPath`.
 
@@ -62,7 +62,7 @@ Gunakan template di [.github/pull_request_template.md](.github/pull_request_temp
 npm run verify
 ```
 
-Hubungkan `lint`, `typecheck`, unit/integration test, dan `build` yang berlaku ke `verify` setelah stack aplikasi tersedia. Untuk rilis, ikuti [checklist rilis](docs/RELEASE-CHECKLIST.md).
+Hubungkan `lint`, `typecheck`, unit/integration test, dan `build` yang berlaku ke `verify` setelah stack aplikasi tersedia. Untuk rilis, ikuti checklist rilis (lokal `docs/RELEASE-CHECKLIST.md`).
 
 ## Definition of Done
 
@@ -72,6 +72,6 @@ Dokumen ini adalah sumber kanonikal Definition of Done proyek:
 - [STATUS.md](STATUS.md) mencatat progres terakhir, kendala, hasil verifikasi, dan tindak lanjut.
 - Tes relevan ditambah/diperbarui dan lulus (termasuk uji negatif untuk perubahan akses/keamanan).
 - Error, empty, loading, permission, dan edge state ditangani bila relevan.
-- Dokumentasi, kontrak, migrasi, [docs/RUNBOOK.md](docs/RUNBOOK.md), dan [CHANGELOG.md](CHANGELOG.md) (`## [Unreleased]`) diperbarui bila relevan.
+- Dokumentasi, kontrak, migrasi, `docs/RUNBOOK.md`, dan [CHANGELOG.md](CHANGELOG.md) (`## [Unreleased]`) diperbarui bila relevan.
 - Perubahan tidak menambah secret, data sensitif, atau akses berlebih ([SECURITY.md](SECURITY.md)).
 - Rollout dan rollback dapat dijelaskan untuk perubahan berisiko.

@@ -4,31 +4,37 @@
 
 ## Rencana
 
-**Berjalan - rilis publik v0.4.0** - Build distribusi lokal Windows x64 dan Android ARM64. Workflow Actions dibatalkan. Kunci updater publik diganti sebelum rilis pertama dan secret disinkronkan. Build uji lama memerlukan pemasangan manual.
+**Selesai - dokumentasi lokal v0.4.0** - Seluruh 15 file docs/ tetap di PC dan diabaikan Git. Riwayat dan tag lama tetap utuh.
+
+**Selesai - rilis publik v0.4.0** - Build distribusi lokal Windows x64 dan Android ARM64. Workflow Actions dibatalkan. Kunci updater publik diganti sebelum rilis pertama dan secret disinkronkan. Build uji lama memerlukan pemasangan manual.
 
 **Berjalan - updater v0.4.0** - Implementasi dan build lokal selesai. Uji pembaruan nyata memerlukan rilis lebih tinggi, keystore distribusi Android dan HP fisik. Kunci Ed25519 pembaruan sudah disiapkan di GitHub Actions. Distribusi mengikuti proses lokal di atas.
 
-**Berjalan - v0.3.0** - Build lokal dan tombol Cek update tersedia. Draft publik menunggu konfigurasi signing dan pengujian distribusi. [Panduan](docs/VERSIONING.md).
+**Berjalan - v0.3.0** - Build lokal dan tombol Cek update tersedia. Distribusi pertama tersedia di v0.4.0. Panduan (lokal `docs/VERSIONING.md`).
 
 **Berjalan - discovery manual v0.2.0** - Implementasi dan tes PC selesai. Uji berikutnya pada HP fisik dengan Tampilkan 60 dtk dan Cari host.
 
 **Berjalan - v0.2.0** - Uji host WAV Android, DNS lokal, USB via ADB dan Bluetooth PAN. Bluetooth RFCOMM dan USB tanpa ADB atau jaringan belum diimplementasikan.
 
-**Berjalan · Android v0.2.0** — [M01–M05](docs/planning/MOBILE.md). Receiver dan kontrol media tersedia dalam APK debug ARM64 di build/discovery-mobile/android. SDK, NDK, JDK dan adb tersedia.
+**Berjalan · Android v0.2.0** — M01–M05 (lokal `docs/planning/MOBILE.md`). Receiver dan kontrol media tersedia dalam APK debug ARM64 di build/discovery-mobile/android. SDK, NDK, JDK dan adb tersedia.
 
 Validasi lintas perangkat, terutama sinkronisasi fisik dan latensi perangkat Bluetooth.
 
 ## Progres
 
-**Selesai · Audit v0.2.0** — [Laporan dan bukti reproduksi](docs/planning/AUDIT.md). Pengguna melaporkan berhasil mencoba aplikasi Android. Durasi dan skenario spesifik belum tercatat.
+**Selesai · Audit v0.2.0** — Laporan dan bukti reproduksi (lokal `docs/planning/AUDIT.md`). Pengguna melaporkan berhasil mencoba aplikasi Android. Durasi dan skenario spesifik belum tercatat.
 
 **Berjalan · v0.2.0** — Validasi fisik PC dan HP masih terbuka.
 
-Implementasi S01–S10 mencakup pemutar, persetujuan host, receiver desktop dan browser, jeda, pengaturan volume dan waktu, audio sistem, satu keluaran WAV tambahan serta alat ukur. Lihat [cakupan per tahap](docs/planning/BACKLOG.md) dan [panduan](README.md).
+Implementasi S01–S10 mencakup pemutar, persetujuan host, receiver desktop dan browser, jeda, pengaturan volume dan waktu, audio sistem, satu keluaran WAV tambahan serta alat ukur. Lihat cakupan per tahap (lokal `docs/planning/BACKLOG.md`) dan [panduan](README.md).
 
 **Selesai - regresi pascaaudit v0.2.0** - Monitor tetap aktif saat HP keluar, trim live dibatasi, stream macet dideteksi, status media mengikuti host. Windows dan Android memakai TLS 1.3 dengan sidik jari wajib. Build lokal perlu dipasang berpasangan.
 
 ## Verifikasi
+
+- Dokumentasi lokal - npm run verify (32 tes ProjectKit, tes Go dan vet) dan npm run kit:check:strict lulus di workspace serta ekspor indeks tanpa docs/. Tes inisialisasi kini menyediakan dokumen contoh sendiri.
+
+- [v0.4.0 publik](https://github.com/Kyuzan0/Soryvu/releases/tag/v0.4.0) - commit c4d15ac. Build lokal distribusi, sertifikat Android, versi 400, kedua tanda tangan Ed25519, SHA-256 kelima aset, endpoint latest dan unduhan anonim HTTP 206 lulus. npm run verify dan kit:check:strict lulus. Actions dibatalkan sebelum build distribusi lokal. Instalasi HP dan update ke versi berikutnya belum diuji.
 
 - v0.4.0 - npm run verify (32 tes kit, go test dan go vet), kit:check:strict, go test -race untuk updater, desktop dengan dua sesi dan mobile, serta uji jendela Windows lulus. Uji lintas Node dan Go dengan kunci sekali pakai lulus, termasuk penolakan modifikasi. npm run build:local, apksigner dan aapt2 lulus, APK debug ARM64 kode 400 dengan izin installer. ADB kosong dan belum ada GitHub Release. Belum diuji instalasi aktual atau workflow signing produksi.
 

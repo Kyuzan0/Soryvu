@@ -8,6 +8,10 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan ve
 
 ## [Unreleased]
 
+### Changed
+
+- Folder docs/ disimpan lokal. Pemeriksaan proyek dan tes ProjectKit dapat dijalankan dari clone publik tanpa folder tersebut.
+
 ## [0.4.0] - 2026-12-31
 
 ### Distribution

@@ -34,7 +34,7 @@ Dokumen ini adalah sumber kanonikal baseline keamanan proyek:
 - **Validasi input & query:** seluruh input eksternal divalidasi di boundary; gunakan query/command terparameterisasi untuk mencegah injection; output sensitif direduksi.
 - **Integritas operasi & audit:** operasi sensitif atau berulang dilindungi dengan idempotensi, transaksi/locking yang sesuai, serta audit trail (aktor, waktu, aksi, alasan) tanpa merekam secret.
 - **Dependency & CI:** dependency dikunci, di-pin, dan diperbarui melalui review.
-- **Pengujian & pemulihan:** perubahan keamanan wajib disertai uji negatif/kegagalan utama; backup, pemulihan, rotasi credential, dan respons insiden diuji sesuai tingkat risiko (lihat [docs/RUNBOOK.md](docs/RUNBOOK.md)).
+- **Pengujian & pemulihan:** perubahan keamanan wajib disertai uji negatif/kegagalan utama; backup, pemulihan, rotasi credential, dan respons insiden diuji sesuai tingkat risiko (lihat `docs/RUNBOOK.md`).
 
 ## Versi yang didukung
 

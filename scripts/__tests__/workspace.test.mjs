@@ -16,9 +16,10 @@ function fixture(t) {
   const run = (script, ...args) => spawnSync(process.execPath, [file("scripts/" + script + ".mjs"), ...args], {
     cwd: dir, encoding: "utf8", env: { ...process.env, KIT_TEST_REQUIRED: "" },
   });
-  for (const name of ["scripts", "docs/TESTING.md", "docs/STACK-PROFILES.md"]) {
-    fs.cpSync(path.resolve(import.meta.dirname, "../..", name), file(name), { recursive: true });
-  }
+  fs.cpSync(path.resolve(import.meta.dirname, ".."), file("scripts"), { recursive: true });
+  fs.mkdirSync(file("docs"));
+  write("docs/TESTING.md", "# Testing\n");
+  write("docs/STACK-PROFILES.md", "# Stack profiles\n");
   write("package.json", '{"scripts":{}}');
   write("kit.config.json", '{"environment":{".env":["KIT_TEST_REQUIRED"]}}');
   write("AGENTS.md", "Keep\n<!-- onboarding:start -->Ask<!-- onboarding:end -->");

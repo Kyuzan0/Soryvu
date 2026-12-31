@@ -1086,6 +1086,11 @@ test("init-project: full-copy cleanup removes template assets, resets skeletons,
   // The application checkout is already initialized. Restore the template
   // inputs in the isolated fixture so this still exercises first-time init.
   const originals = {
+    "docs/TESTING.md": "# Testing",
+    "docs/VERSIONING.md": "# Versioning",
+    "docs/DEPLOYMENT.md": "# Deployment",
+    "docs/adr/README.md": "# Architecture decisions",
+    "docs/planning/README.md": "# Planning",
     "README.md": "# ProjectKit",
     "README.id.md": "# ProjectKit",
     "PRD.md": "# PRD — {{PROJECT_NAME}}",

@@ -1,6 +1,6 @@
 # PRD — Soryvu
 
-Draf diskusi, 31 Desember 2026 · [Desain](DESIGN.md) · [Backlog](docs/planning/BACKLOG.md) · [Tahap pertama](docs/planning/sprints/sprint-01.md)
+Draf diskusi, 31 Desember 2026 · [Desain](DESIGN.md)
 
 ## Tujuan
 

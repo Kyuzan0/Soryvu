@@ -1,6 +1,6 @@
 # AGENTS.md — Soryvu
 
-Lihat [keputusan teknologi](docs/TECH-STACK.md) dan [strategi tes](docs/TESTING.md).
+Folder `docs/` hanya ada di workspace lokal. Jika tersedia, lihat keputusan teknologi (lokal `docs/TECH-STACK.md`) dan strategi tes (lokal `docs/TESTING.md`).
 
 ## Tujuan proyek
 
@@ -34,7 +34,7 @@ Tambahkan perintah `install`, `dev`, `lint`, `typecheck`, `test`, `test (single 
 
 - [README.md](README.md), [README.id.md](README.id.md), [LICENSE](LICENSE), [kit.config.json](kit.config.json), [.env.example](.env.example): ringkasan proyek, lisensi, konfigurasi kit, dan template environment
 - [PRD.md](PRD.md), [DESIGN.md](DESIGN.md), [CHANGELOG.md](CHANGELOG.md), [SECURITY.md](SECURITY.md), [CONTRIBUTING.md](CONTRIBUTING.md): dokumen tata kelola inti
-- `docs/`: [RELEASE-CHECKLIST.md](docs/RELEASE-CHECKLIST.md), [RUNBOOK.md](docs/RUNBOOK.md), [adr/](docs/adr/README.md), [planning/](docs/planning/README.md)
+- `docs/`: dokumen lokal untuk rilis, operasi, keputusan arsitektur dan perencanaan.
 - `scripts/`: skrip validasi, sinkronisasi versi, inisialisasi, dan `__tests__/`
 - `.github/`: template PR dan workflow verifikasi manual
 - cmd, internal, tests
@@ -43,7 +43,7 @@ Untuk monorepo atau modul dengan konvensi khusus, tempatkan `AGENTS.md` tambahan
 
 ## Sumber kebenaran
 
-- [Versioning](docs/VERSIONING.md) dan [Deployment](docs/DEPLOYMENT.md) menjelaskan rilis, persetujuan, target, pemeriksaan kesehatan, serta pemulihan.
+- Versioning (lokal `docs/VERSIONING.md`) dan Deployment (lokal `docs/DEPLOYMENT.md`) menjelaskan rilis, persetujuan, target, pemeriksaan kesehatan, serta pemulihan.
 
 - [STATUS.md](STATUS.md) di root mencatat pekerjaan aktif dan hasil terakhir. Baca sebelum memulai atau melanjutkan tugas.
 
@@ -51,9 +51,9 @@ Untuk monorepo atau modul dengan konvensi khusus, tempatkan `AGENTS.md` tambahan
 - [DESIGN.md](DESIGN.md): UX, arsitektur, model data, kontrak API, keamanan arsitektural, dan rollout teknis.
 - [SECURITY.md](SECURITY.md): baseline keamanan dan kebijakan pelaporan kerentanan.
 - [CONTRIBUTING.md](CONTRIBUTING.md): alur branch/commit, review PR, dan Definition of Done.
-- [CHANGELOG.md](CHANGELOG.md) & [docs/RELEASE-CHECKLIST.md](docs/RELEASE-CHECKLIST.md): versi kanonikal, catatan perubahan, dan prosedur rilis.
-- [docs/adr/README.md](docs/adr/README.md) & [docs/RUNBOOK.md](docs/RUNBOOK.md): keputusan arsitektur jangka panjang dan prosedur operasional.
-- [docs/planning/README.md](docs/planning/README.md) & [docs/planning/BACKLOG.md](docs/planning/BACKLOG.md): prioritas Product Backlog dan Sprint Backlog aktif di `docs/planning/sprints/` (jika dipakai; baca hanya Sprint Backlog aktif, jangan memuat arsip sprint lama).
+- [CHANGELOG.md](CHANGELOG.md) & `docs/RELEASE-CHECKLIST.md`: versi kanonikal, catatan perubahan, dan prosedur rilis.
+- `docs/adr/README.md` & `docs/RUNBOOK.md`: keputusan arsitektur jangka panjang dan prosedur operasional.
+- `docs/planning/README.md` & `docs/planning/BACKLOG.md`: prioritas Product Backlog dan Sprint Backlog aktif di `docs/planning/sprints/` (jika dipakai; baca hanya Sprint Backlog aktif, jangan memuat arsip sprint lama).
 
 Baca hanya dokumen yang relevan dengan tugas; jangan memuat seluruh repositori tanpa kebutuhan.
 
@@ -62,7 +62,7 @@ Baca hanya dokumen yang relevan dengan tugas; jangan memuat seluruh repositori t
 ### Selalu (Always)
 
 - Selalu perbarui [STATUS.md](STATUS.md) sebagai papan *handoff* pekerjaan aktif (bukan arsip riwayat) saat membuat atau mengubah rencana, mencapai tahap penting, menemukan atau mengatasi kendala, dan sebelum menyerahkan hasil. Kelompokkan per tugas dengan status `Direncanakan`, `Berjalan`, `Terhambat`, atau `Selesai` (sertakan versi, mis. `Selesai · vX.Y.Z`), beserta sisa pekerjaan dan titik lanjut bila sesi terputus. Pertahankan tugas lain yang masih aktif atau lintas versi.
-- Pertahankan tugas `Selesai` selama siklus/versi berjalan agar bukti verifikasi tetap tersedia saat review PR. Hapus tugas `Selesai` dan log verifikasi lama hanya saat masuk ke versi rilis berikutnya atau memulai siklus kerja baru setelah review/merge (bukan otomatis di setiap commit auto-version), dan hanya setelah jejak permanennya tercatat di sumber kanonikal ([CHANGELOG.md](CHANGELOG.md), [DESIGN.md](DESIGN.md)/`docs/adr/`, [docs/RUNBOOK.md](docs/RUNBOOK.md), [docs/TESTING.md](docs/TESTING.md), atau backlog/issue).
+- Pertahankan tugas `Selesai` selama siklus/versi berjalan agar bukti verifikasi tetap tersedia saat review PR. Hapus tugas `Selesai` dan log verifikasi lama hanya saat masuk ke versi rilis berikutnya atau memulai siklus kerja baru setelah review/merge (bukan otomatis di setiap commit auto-version), dan hanya setelah jejak permanennya tercatat di sumber kanonikal ([CHANGELOG.md](CHANGELOG.md), [DESIGN.md](DESIGN.md)/`docs/adr/`, `docs/RUNBOOK.md`, `docs/TESTING.md`, atau backlog/issue).
 - Jika ada masalah, segera beri tahu pengguna dan catat dampak, upaya yang sudah dicoba, serta tindakan atau keputusan yang diperlukan tanpa data sensitif.
 - Pada `## Verifikasi`, catat hanya perintah dan hasil verifikasi terbaru untuk tugas aktif dan baseline versi berjalan (bila tidak ada tugas aktif, sisakan ringkasan 1–3 baris baseline terakhir), termasuk pemeriksaan yang belum dijalankan beserta alasannya. Tandai selesai hanya setelah kriteria penerimaan dan Definition of Done terpenuhi. Tautkan backlog atau issue bila tersedia.
 

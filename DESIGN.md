@@ -1,6 +1,6 @@
 # Design — Soryvu
 
-[Produk](PRD.md) · [Backlog](docs/planning/BACKLOG.md)
+[Produk](PRD.md)
 
 ## Keputusan UI desktop
 
