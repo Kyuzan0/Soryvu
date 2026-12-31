@@ -1,10 +1,13 @@
 {
   "name": "Soryvu Mobile",
   "identifier": "local.soryvu.receiver",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "out": "../build/mobile",
   "android": {
     "minSdk": 26,
+    "permissions": [
+      "android.permission.REQUEST_INSTALL_PACKAGES"
+    ],
     "abis": [
       "arm64"
     ]

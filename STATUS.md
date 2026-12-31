@@ -4,6 +4,8 @@
 
 ## Rencana
 
+**Berjalan - updater v0.4.0** - Implementasi dan build lokal selesai. Uji pembaruan nyata memerlukan rilis lebih tinggi, keystore distribusi Android dan HP fisik. Kunci Ed25519 pembaruan sudah disiapkan di GitHub Actions. Tidak ada tag atau rilis baru.
+
 **Berjalan - v0.3.0** - Build lokal dan tombol Cek update tersedia. Draft publik menunggu konfigurasi signing dan pengujian distribusi. [Panduan](docs/VERSIONING.md).
 
 **Berjalan - discovery manual v0.2.0** - Implementasi dan tes PC selesai. Uji berikutnya pada HP fisik dengan Tampilkan 60 dtk dan Cari host.
@@ -25,6 +27,8 @@ Implementasi S01–S10 mencakup pemutar, persetujuan host, receiver desktop dan 
 **Selesai - regresi pascaaudit v0.2.0** - Monitor tetap aktif saat HP keluar, trim live dibatasi, stream macet dideteksi, status media mengikuti host. Windows dan Android memakai TLS 1.3 dengan sidik jari wajib. Build lokal perlu dipasang berpasangan.
 
 ## Verifikasi
+
+- v0.4.0 - npm run verify (32 tes kit, go test dan go vet), kit:check:strict, go test -race untuk updater, desktop dengan dua sesi dan mobile, serta uji jendela Windows lulus. Uji lintas Node dan Go dengan kunci sekali pakai lulus, termasuk penolakan modifikasi. npm run build:local, apksigner dan aapt2 lulus, APK debug ARM64 kode 400 dengan izin installer. ADB kosong dan belum ada GitHub Release. Belum diuji instalasi aktual atau workflow signing produksi.
 
 - v0.3.0 - npm run verify, go test ./..., go vet ./... dan npm run kit:check:strict lulus setelah koreksi inisialisasi manifest tambahan. Peninjauan indeks Git tidak menemukan artefak build, file signing, data audio atau environment lokal.
 
@@ -49,6 +53,6 @@ Ukur keluaran dua perangkat nyata dan uji jaringan padat.
 
 Koreksi waktu LAN otomatis aktif bawaan di desktop dan browser. Kalibrasi akustik masih memerlukan dua keluaran fisik.
 
-## Build lokal 0.3.0
+## Build lokal 0.4.0
 
-Gunakan build/local/v0.3.0/assets. Build lama belum mendukung TLS. Mode cepat memakai aliran 10 ms, sedangkan mode sinkron memakai CABLE Input dan jam bersama. Hasil pengujian lokal mencakup sinyal VB-CABLE sintetis, monitor PC tanpa suara dan dua konteks Edge. Belum tersedia pengukuran akustik PC dan HP fisik.
+Gunakan build/local/v0.4.0/assets. Build lama belum mendukung TLS. Mode cepat memakai aliran 10 ms, sedangkan mode sinkron memakai CABLE Input dan jam bersama. Hasil pengujian lokal mencakup sinyal VB-CABLE sintetis, monitor PC tanpa suara dan dua konteks Edge. Belum tersedia pengukuran akustik PC dan HP fisik.

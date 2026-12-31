@@ -2,11 +2,13 @@
 
 ## Pembaruan
 
-Tekan **Cek update** di Windows atau Android. Jika tersedia, pilih **Catatan rilis** atau **Unduh** untuk membuka paket di browser. Pasang setelah sesi audio selesai. [Rilis GitHub](https://github.com/Kyuzan0/Soryvu/releases) hanya menampilkan versi yang sudah diterbitkan. Build lokal memakai kunci debug Android. Lihat [panduan versi](docs/VERSIONING.md) sebelum beralih ke APK distribusi.
+Soryvu memeriksa [GitHub Releases](https://github.com/Kyuzan0/Soryvu/releases) 15 detik setelah dibuka dan setiap enam jam selama berjalan. Nonaktifkan **Cek update otomatis** untuk pemeriksaan manual saja. Saat versi baru muncul di aplikasi, ketuk pemberitahuannya untuk melihat ukuran dan ringkasan rilis. Pilih **Unduh**, **Nanti** atau **Lewati versi**. Ketuk progres untuk membatalkan.
+
+Sebelum memasang, hentikan pemutaran dan putuskan sesi LAN. Windows menawarkan menjalankan aplikasi kembali di akhir installer. Android memerlukan konfirmasi sistem, dan mungkin meminta izin memasang aplikasi dari Soryvu. APK lokal menggunakan kunci debug. Lihat [panduan versi](docs/VERSIONING.md) sebelum beralih ke APK distribusi.
 
 ## Desktop Windows x64
 
-Buka `build/local/v0.3.0/desktop/windows-amd64/Soryvu.exe`. Klik **Audio uji** lalu **Putar / Jeda** untuk mendengar satu pulsa setiap detik selama 12 detik. Mulai dengan volume rendah. Gunakan **Pilih WAV** untuk PCM 16-bit, mono atau stereo, 8–192 kHz, maksimal 128 MiB. **Berhenti** mengembalikan posisi ke awal. Volume hanya berlaku untuk pemutar ini.
+Buka `build/local/v0.4.0/desktop/windows-amd64/Soryvu.exe`. Klik **Audio uji** lalu **Putar / Jeda** untuk mendengar satu pulsa setiap detik selama 12 detik. Mulai dengan volume rendah. Gunakan **Pilih WAV** untuk PCM 16-bit, mono atau stereo, 8–192 kHz, maksimal 128 MiB. **Berhenti** mengembalikan posisi ke awal. Volume hanya berlaku untuk pemutar ini.
 
 Build dari sumber dengan Go 1.27.5 dan MyGo v1.0.0-beta.19 menggunakan `npm run build:local`. Jalankan langsung dengan `go run .`. Lihat [pengujian](docs/TESTING.md), [desain](DESIGN.md) dan [progres](STATUS.md).
 
@@ -72,6 +74,6 @@ Build uji Android ARM64 memakai Go 1.27.5, MyGo v1.0.0-beta.19, JDK 21, Android 
 npm run build:local
 ```
 
-Pasang APK dari build/local/v0.3.0/assets pada HP uji. Jalankan host Soryvu di PC, masukkan alamatnya di aplikasi HP, lalu cocokkan kode dan tekan **Izinkan** pada host. Mulai putar di PC dan tunggu kontrol media muncul sebelum mengunci layar. Untuk mendengar suara gabungan di ruangan yang sama, gunakan **Sinkron PC + HP** pada host. Volume dan koreksi tambahan di aplikasi hanya memengaruhi HP.
+Pasang APK dari build/local/v0.4.0/assets pada HP uji. Jalankan host Soryvu di PC, masukkan alamatnya di aplikasi HP, lalu cocokkan kode dan tekan **Izinkan** pada host. Mulai putar di PC dan tunggu kontrol media muncul sebelum mengunci layar. Untuk mendengar suara gabungan di ruangan yang sama, gunakan **Sinkron PC + HP** pada host. Volume dan koreksi tambahan di aplikasi hanya memengaruhi HP.
 
 Gunakan kontrol media untuk menjeda, melanjutkan atau menutup receiver. Bila host mengakhiri sesi atau izin kedaluwarsa, buka aplikasi dan gabung lagi. Untuk menguji layar terkunci, ikuti [matriks penerimaan mobile](docs/planning/MOBILE.md).

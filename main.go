@@ -16,6 +16,7 @@ import (
 )
 
 type app struct {
+	updates *update.Controller
 	*network
 	outputError          func() error
 	song                 *audio.Song
@@ -26,7 +27,7 @@ type app struct {
 }
 
 func newApp() *app {
-	return &app{network: networkUI(), outputError: output.Err, title: ui.NewSignal("Pilih rekaman WAV"), status: ui.NewSignal("PCM 16-bit   /   Mono atau stereo   /   Maks. 128 MiB"), clock: ui.NewSignal("00:00   /   00:00"), volume: ui.NewSignal(0.5), progress: ui.NewSignal(-1.0)}
+	return &app{updates: update.New(), network: networkUI(), outputError: output.Err, title: ui.NewSignal("Pilih rekaman WAV"), status: ui.NewSignal("PCM 16-bit   /   Mono atau stereo   /   Maks. 128 MiB"), clock: ui.NewSignal("00:00   /   00:00"), volume: ui.NewSignal(0.5), progress: ui.NewSignal(-1.0)}
 }
 func (a *app) load(path, label string) {
 	a.generation++
@@ -187,10 +188,11 @@ func (a *app) view() {
 	secondary := s.Of(s.Background(s.Hex("#2C414B")), s.BorderColor(s.Hex("#415963")), s.TextColor(s.Hex("#F5FFFC")), s.Radius(9), s.Height(40), s.Width(122), s.Hover(s.Background(s.Hex("#385765"))), s.Pressed(s.Background(s.Hex("#25404D"))))
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(30), s.Gap(18), s.Background(s.Hex("#10181E")), s.TextColor(s.Hex("#E7F5F2"))).Children(func() {
 		ui.Row().Style(s.Gap(24), s.Align(s.Center)).Children(func() {
-			ui.Button("Soryvu v"+update.Version+" | Cek update").Style(secondary, s.Width(222)).OnClick(update.Check)
+			ui.Button(a.updates.Label).Style(secondary, s.Width(222)).OnClick(a.updates.Check)
 			ui.Button("Pemutar / LAN").Style(secondary).OnClick(func() { a.tab.Set(!a.tab.Peek()) })
 			ui.Text(func() string { return a.mode.Get() }).Style(s.TextColor(accent), s.FontSize(12))
 		})
+		a.updates.Controls()
 		ui.Watch(func() float64 { return a.volume.Get() }, func(v, _ float64) {
 			if a.monitor != nil {
 				a.monitor.Volume(int(v * 100))
@@ -253,7 +255,8 @@ func run(ready func(*mygo.Window)) {
 	a := newApp()
 	mygo.App.OnWindowAllClosed(func() { mygo.App.Quit() })
 	mygo.App.WhenReady(func() {
-		window := mygo.NewWindow(mygo.WindowOptions{Title: "Soryvu", Width: 730, Height: 620, MinWidth: 700, MinHeight: 570, Content: ui.View(a.view)})
+		a.updates.Start(func() bool { return a.playing || a.h != nil || a.r != nil || a.mirror != nil })
+		window := mygo.NewWindow(mygo.WindowOptions{Title: "Soryvu", Width: 730, Height: 710, MinWidth: 700, MinHeight: 690, Content: ui.View(a.view)})
 		if ready != nil {
 			ready(window)
 		}
@@ -265,6 +268,7 @@ func run(ready func(*mygo.Window)) {
 			}
 		}()
 	})
+	defer a.updates.Stop()
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}
