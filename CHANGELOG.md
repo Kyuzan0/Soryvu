@@ -10,6 +10,10 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan ve
 
 ## [0.4.0] - 2026-12-31
 
+### Distribution
+
+- Rilis publik pertama untuk Windows x64 dan Android ARM64 memakai kunci distribusi permanen. Pasang manual jika sebelumnya memakai build uji.
+
 ### Updates
 
 - Pemberitahuan update otomatis, catatan rilis, pengingat, lewati versi dan unduhan dengan progres pada Windows dan Android.
