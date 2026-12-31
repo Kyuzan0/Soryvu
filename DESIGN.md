@@ -41,7 +41,7 @@ Mode lokal tidak membuka port. Discovery bersifat manual. Host dapat mengumumkan
 
 ## Projectkit
 
-Profil `go` sudah digabung. Jalankan `npm run verify`, `npm run kit:docs`, `npm run kit:check`, dan `npm run kit:check:strict`. Build lokal Windows memakai `npm run build:local` (`scripts/build-soryvu.ps1`). Prototipe Node di port 4317 (`server.js` / `index.html`) terpisah dari aplikasi desktop.
+Profil `go` sudah digabung. Jalankan `npm run verify`, `npm run kit:docs`, `npm run kit:check`, dan `npm run kit:check:strict`. Build lokal Windows memakai `npm run build:local` (`scripts/build-soryvu.ps1`).
 
 ## Koreksi otomatis
 

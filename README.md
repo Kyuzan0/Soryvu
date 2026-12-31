@@ -77,22 +77,6 @@ Buka PowerShell di folder yang berisi calibrate.exe. Pastikan tersedia ruang unt
 
 Putar pulsa.wav dari host. Rekam dua speaker dengan satu perekam stereo selama 10 menit. Isolasi sumber dengan satu mikrofon dekat tiap speaker, host di kanal kiri dan penerima di kanan. Gunakan PCM 16-bit 48 kHz. Hindari kliping dan kebocoran antarkanal. Nilai positif berarti speaker kanan terlambat. Ambang percobaan p95 sebesar 20 ms berlaku untuk 600 pulsa lengkap. Ukuran ini hanya membandingkan dua keluaran. Mengukur latensi sumber memerlukan referensi waktu terpisah.
 
-## Prototipe browser lama
-
-
-Atur SORYVU_TLS_KEY dan SORYVU_TLS_CERT ke berkas PEM lokal yang sesuai. Jalankan node server.js dengan Node.js 22 lalu buka https://127.0.0.1:4317 di komputer host.
-Aktifkan speaker, pilih berkas audio (maksimal 32 MB), dan bagikan tautan LAN di halaman host.
-Setiap pendengar membuka tautan lalu mengaktifkan speaker. Tekan Putar di host.
-Ulang dari awal mengembalikan posisi ke nol. Tekan Putar untuk mulai lagi.
-
-Gunakan jaringan lokal tepercaya. TLS 1.3 wajib. Siapa pun dengan tautan dapat mengunduh audio.
-Audio disimpan di memori server sampai diganti atau server berhenti. Mulai ulang untuk mengganti tautan.
-Biarkan tab terbuka. Sinkronisasi awal menggunakan perkiraan selisih jam dan Web Audio.
-Latensi keluaran dan pergeseran jam audio selama pemutaran belum dikoreksi.
-
-Uji manual otomatis dengan Python Playwright dan Edge pada server terpisah di port 14317.
-Atur SORYVU_PORT=14317 untuk proses Node pengujian lalu jalankan python test_lan.py.
-
 ## Lisensi
 
 Proyek ini dirilis di bawah [Lisensi MIT](LICENSE).
