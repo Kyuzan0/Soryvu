@@ -8,6 +8,13 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-31
+
+### Fixed
+
+- Menghapus drift buffer adaptif `reserve` (0–60 ms per speaker) pada mode `Siarkan sistem` dan menggantinya dengan target timestamp global tetap (`+55 ms`) yang identik antara penerima native (Desktop/Android) dan browser.
+- Menyelaraskan referensi waktu `t.follow(now + t.clock + 40, pos)` dengan lookahead `+40 ms` milik `timeline.Read`, memakai pembulatan `math.Round(clock.offset)`, menambahkan warmup sinkronisasi jam 5 probe cepat (`25 ms`), dan mempercepat heartbeat `stream()` menjadi `500 ms`.
+
 ## [0.5.3] - 2026-12-31
 
 ### Changed
