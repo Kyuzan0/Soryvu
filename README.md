@@ -3,13 +3,13 @@
 # Soryvu
 
 <p align="center">
-  <a href="https://github.com/Kyuzan0/Soryvu/releases/download/v0.4.0/soryvu-setup-0.4.0-amd64.exe"><img src="assets/images/download-windows.svg" alt="Unduh Soryvu untuk Windows x64" width="232"></a>
-  <a href="https://github.com/Kyuzan0/Soryvu/releases/download/v0.4.0/soryvu-mobile-0.4.0.apk"><img src="assets/images/download-android.svg" alt="Unduh Soryvu untuk Android ARM64" width="232"></a>
+  <a href="https://github.com/Kyuzan0/Soryvu/releases/download/v0.5.0/soryvu-setup-0.5.0-amd64.exe"><img src="assets/images/download-windows.svg" alt="Unduh Soryvu untuk Windows x64" width="232"></a>
+  <a href="https://github.com/Kyuzan0/Soryvu/releases/download/v0.5.0/soryvu-mobile-0.5.0.apk"><img src="assets/images/download-android.svg" alt="Unduh Soryvu untuk Android ARM64" width="232"></a>
 </p>
 
 ## Unduh
 
-[Windows x64](https://github.com/Kyuzan0/Soryvu/releases/download/v0.4.0/soryvu-setup-0.4.0-amd64.exe) | [Android ARM64](https://github.com/Kyuzan0/Soryvu/releases/download/v0.4.0/soryvu-mobile-0.4.0.apk) | [Semua rilis](https://github.com/Kyuzan0/Soryvu/releases)
+[Windows x64](https://github.com/Kyuzan0/Soryvu/releases/download/v0.5.0/soryvu-setup-0.5.0-amd64.exe) | [Android ARM64](https://github.com/Kyuzan0/Soryvu/releases/download/v0.5.0/soryvu-mobile-0.5.0.apk) | [Semua rilis](https://github.com/Kyuzan0/Soryvu/releases)
 
 Pasang rilis publik pertama secara manual jika pernah memakai build uji, termasuk v0.4.0 lokal. APK debug memakai kunci lain. Cadangkan data sebelum mencopot APK debug.
 

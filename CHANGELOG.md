@@ -8,9 +8,27 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-31
+
+### Added
+
+- Aset visual Soryvu: ikon aplikasi (`resources/icon.png`), 34 ikon UI monokrom, 4 ikon system tray (`idle`, `playing`, `hosting`, `synced`), banner README, tombol unduh, social preview GitHub, dan generator `tools/assets`.
+- System tray dinamis di desktop Windows dengan menu kontrol cepat (Buka Soryvu, Putar / Jeda, Berhenti, Putuskan sesi LAN, Keluar).
+
+### Added
+
+- Aset visual Soryvu: ikon aplikasi (`resources/icon.png`), 34 ikon UI monokrom, 4 ikon system tray (`idle`, `playing`, `hosting`, `synced`), banner README, tombol unduh, social preview GitHub, dan generator `tools/assets`.
+- System tray dinamis di desktop Windows dengan menu kontrol cepat (Buka Soryvu, Putar / Jeda, Berhenti, Putuskan sesi LAN, Keluar).
+
 ### Changed
 
+- Redesign UI desktop bergaya WinUI 3 Fluent Dark dengan tema mint `#53D9B0`, material Windows 11 Mica, custom draggable title bar, Sidebar 4 halaman (Pemutar, Host LAN, Speaker LAN, Pengaturan), dropdown `ui.Select`, `ui.Segmented`, `ui.Switch`, tombol Salin URL, dan `InfoBar` berbasis severity.
+- Redesign UI mobile (Android) seragam dengan tema Fluent Dark mint `#53D9B0`, safe-area header dengan badge status reaktif, hierarki tombol Primary/Secondary/Danger, kontrol `ui.Segmented` untuk kanal speaker, dan `ui.Switch` untuk pembaruan otomatis.
 - Folder docs/ disimpan lokal. Pemeriksaan proyek dan tes ProjectKit dapat dijalankan dari clone publik tanpa folder tersebut.
+
+### Fixed
+
+- Ikon mode header desktop kini memakai signal reaktif `role` agar selalu sinkron dengan status LAN.
 
 ## [0.4.0] - 2026-12-31
 
