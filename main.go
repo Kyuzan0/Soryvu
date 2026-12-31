@@ -10,14 +10,24 @@ import (
 	"math"
 
 	"path/filepath"
+	"soryvu/assets"
 	"soryvu/internal/audio"
 	"soryvu/internal/update"
 	"time"
 )
 
+var (
+	iconModeLAN     = assets.Icon("lan")
+	iconModeSpeaker = assets.Icon("speaker")
+	iconWave        = assets.Icon("waveform")
+	iconVolume      = assets.Icon("volume")
+)
+
 type app struct {
 	updates *update.Controller
 	*network
+	tray                 *mygo.Tray
+	trayKey              string
 	outputError          func() error
 	song                 *audio.Song
 	title, status, clock *ui.Signal[string]
@@ -190,7 +200,15 @@ func (a *app) view() {
 		ui.Row().Style(s.Gap(24), s.Align(s.Center)).Children(func() {
 			ui.Button(a.updates.Label).Style(secondary, s.Width(222)).OnClick(a.updates.Check)
 			ui.Button("Pemutar / LAN").Style(secondary).OnClick(func() { a.tab.Set(!a.tab.Peek()) })
-			ui.Text(func() string { return a.mode.Get() }).Style(s.TextColor(accent), s.FontSize(12))
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Icon(func() *ui.SVG {
+					if a.h != nil || a.r != nil {
+						return iconModeLAN
+					}
+					return iconModeSpeaker
+				}).Style(s.Width(16), s.Height(16), s.TextColor(accent))
+				ui.Text(func() string { return a.mode.Get() }).Style(s.TextColor(accent), s.FontSize(12))
+			})
 		})
 		a.updates.Controls()
 		ui.Watch(func() float64 { return a.volume.Get() }, func(v, _ float64) {
@@ -206,7 +224,10 @@ func (a *app) view() {
 		})
 		ui.Show(a.tab, a.panel, func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(22), s.Gap(14), s.Background(s.Hex("#1A2830")), s.Radius(18)).Children(func() {
-				ui.Text(func() string { return a.title.Get() }).Style(s.FontSize(21), s.FontWeight(s.Bold))
+				ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
+					ui.Icon(iconWave).Style(s.Width(20), s.Height(20), s.TextColor(accent))
+					ui.Text(func() string { return a.title.Get() }).Style(s.FontSize(21), s.FontWeight(s.Bold))
+				})
 				ui.Text(func() string { return a.status.Get() }).Style(s.FontSize(13), s.TextColor(s.Hex("#ABBFCA")))
 				wave := ui.Box().Style(s.Width(s.Fill), s.Height(92)).Draw(func(p *ui.Painter, b ui.Rect) {
 					step := b.W / 96
@@ -230,7 +251,10 @@ func (a *app) view() {
 				})
 			})
 			ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
-				ui.Text("Volume")
+				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+					ui.Icon(iconVolume).Style(s.Width(16), s.Height(16), s.TextColor(accent))
+					ui.Text("Volume")
+				})
 				ui.Slider(a.volume, 0, 1).Style(s.Width(330))
 				ui.Text(func() string { return fmt.Sprintf("%.0f%%", a.volume.Get()*100) })
 			})
@@ -257,6 +281,7 @@ func run(ready func(*mygo.Window)) {
 	mygo.App.WhenReady(func() {
 		a.updates.Start(func() bool { return a.playing || a.h != nil || a.r != nil || a.mirror != nil })
 		window := mygo.NewWindow(mygo.WindowOptions{Title: "Soryvu", Width: 730, Height: 710, MinWidth: 700, MinHeight: 690, Content: ui.View(a.view)})
+		a.setupTray(window)
 		if ready != nil {
 			ready(window)
 		}
@@ -264,6 +289,7 @@ func run(ready func(*mygo.Window)) {
 			for range time.Tick(125 * time.Millisecond) {
 				mygo.RunOnMain(func() {
 					a.tick()
+					a.syncTray()
 				})
 			}
 		}()
@@ -271,6 +297,9 @@ func run(ready func(*mygo.Window)) {
 	defer a.updates.Stop()
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
+	}
+	if a.tray != nil {
+		a.tray.Destroy()
 	}
 	a.stopMirror()
 	a.disconnect()
