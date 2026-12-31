@@ -53,8 +53,17 @@ func TestPreview(t *testing.T) {
 	savePreview(t, "preview_receiver.png", tt)
 
 	a.page.Set("settings")
+	a.updates.PreviewNote("warning", "Akses GitHub dibatasi. Coba lagi nanti.")
 	tt.Frame()
 	savePreview(t, "preview_settings.png", tt)
+
+	a.updates.PreviewPrompt("0.5.2", 5559091, "## Soryvu v0.5.2\n\n### Perbaikan\n- **Auto-disconnect:** klien otomatis putus saat host mati atau dimulai ulang.\n- **Modal in-app:** tampilan seragam untuk Windows dan Android.\n- **Stabilitas:** perbaikan ring buffer, `interpolate()`, dan batas unggahan.")
+	tt.Frame()
+	savePreview(t, "preview_update_modal.png", tt)
+
+	a.updates.PreviewInstall()
+	tt.Frame()
+	savePreview(t, "preview_update_install.png", tt)
 }
 
 func TestLANPreview(t *testing.T) {

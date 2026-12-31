@@ -11,6 +11,7 @@ import (
 
 	"strconv"
 	"strings"
+	"time"
 )
 
 const repo = "Kyuzan0/Soryvu"
@@ -62,7 +63,7 @@ func check(client *http.Client, platform string) (offer, error) {
 	case 404:
 		return offer{}, errors.New("Rilis publik belum tersedia.")
 	case 403, 429:
-		return offer{}, errors.New("Akses GitHub dibatasi. Coba lagi nanti.")
+		return offer{}, errRateLimited
 	case 200:
 	default:
 		return offer{}, fmt.Errorf("GitHub mengembalikan HTTP %d.", res.StatusCode)
@@ -96,4 +97,64 @@ func check(client *http.Client, platform string) (offer, error) {
 		}
 	}
 	return offer{}, errors.New("Paket untuk perangkat ini belum tersedia.")
+}
+
+var errRateLimited = errors.New("Akses GitHub dibatasi. Coba lagi nanti.")
+
+func checkWithFallback(client *http.Client, platform string) (offer, error) {
+	o, err := check(client, platform)
+	if errors.Is(err, errRateLimited) {
+		if fo, ok := checkFallback(client, platform); ok {
+			return fo, nil
+		}
+	}
+	return o, err
+}
+
+// checkFallback resolves the latest release tag via the public web redirect
+// when the unauthenticated GitHub REST API hits its 60 req/hour IP limit.
+func checkFallback(client *http.Client, platform string) (offer, bool) {
+	req, err := http.NewRequest("HEAD", releases+"/latest", nil)
+	if err != nil {
+		return offer{}, false
+	}
+	res, err := client.Do(req)
+	if err != nil {
+		return offer{}, false
+	}
+	res.Body.Close()
+	if res.StatusCode < 300 || res.StatusCode >= 400 {
+		return offer{}, false
+	}
+	loc := res.Header.Get("Location")
+	_, tag, ok := strings.Cut(loc, "/releases/tag/")
+	if !ok {
+		return offer{}, false
+	}
+	tag, _, _ = strings.Cut(tag, "?")
+	v, ok := strings.CutPrefix(strings.TrimSpace(tag), "v")
+	next, valid := code(v)
+	if !ok || !valid {
+		return offer{}, false
+	}
+	current, _ := code(Version)
+	if next <= current {
+		return offer{}, true
+	}
+	name := "soryvu-setup-" + v + "-amd64.exe"
+	if platform == "android" {
+		name = "soryvu-mobile-" + v + ".apk"
+	}
+	assetURL := releases + "/download/v" + v + "/" + name
+	headClient := downloadClient()
+	headClient.Timeout = 12 * time.Second
+	hres, err := headClient.Head(assetURL)
+	if err != nil {
+		return offer{}, false
+	}
+	hres.Body.Close()
+	if hres.StatusCode != 200 || hres.ContentLength <= 0 || hres.ContentLength > maxPackage {
+		return offer{}, false
+	}
+	return offer{version: v, url: assetURL, name: name, notes: "", size: hres.ContentLength}, true
 }

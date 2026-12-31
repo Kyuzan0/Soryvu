@@ -623,6 +623,7 @@ func (m *mobile) view() {
 			m.receiver.Channel(v)
 		}
 	})
+	m.updates.Dialogs()
 }
 
 func main() {

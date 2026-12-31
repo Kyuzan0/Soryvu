@@ -8,6 +8,14 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-31
+
+### Changed
+
+- Modal pembaruan di Desktop dan Mobile kini memakai **modal in-app `ui.Dialog`** bertema Fluent Dark mint `#53D9B0` (catatan rilis bersih tanpa simbol Markdown mentah, badge versi & ukuran, tombol `Lewati versi` / `Nanti` / `Unduh`, dan modal verifikasi Ed25519) menggantikan popup OS `mygo.Dialog.Message`.
+- Pesan status ringan (mis. versi terbaru, error/rate-limit) tampil sebagai **`InfoBar` inline** berbasis severity di kartu Pembaruan Aplikasi.
+- Pemeriksaan pembaruan menambahkan fallback otomatis ke redirect publik `github.com/Kyuzan0/Soryvu/releases/latest` saat `api.github.com` mengembalikan `HTTP 403`/`429` (limit 60 req/jam).
+
 ## [0.5.2] - 2026-12-31
 
 ### Fixed
