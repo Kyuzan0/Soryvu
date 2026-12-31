@@ -168,15 +168,17 @@ async function stream(id,key){
  finally{clearInterval(tick);controller.abort();if(id===run){flush();liveAbort=null}}
 }
 async function listen(id,key){
+ let lostAt=0
  while(id===run){
  let wait=22
  try{
  const t=performance.now(),r=await req('/frame?push=1&epoch='+epoch+'&after='+seq,key)
  if(id!==run)return
  if(r.status===403)return end('Akses ditolak atau sesi berakhir.')
- if(r.status===202){msg('Menunggu persetujuan host…');wait=450}
+ if(r.status===202){lostAt=0;msg('Menunggu persetujuan host…');wait=450}
  else{
  if(!r.ok)throw Error()
+ lostAt=0
  const p=await r.json()
  if(id!==run)return
  observe(p.Now,t,performance.now()-t)
@@ -186,7 +188,12 @@ async function listen(id,key){
  else if(p.PCM&&p.Seq>seq){if(seq&&p.Seq!==seq+1)next=0;seq=p.Seq;queue(p);wait=0}
  else if(p.Mode==='idle')wait=160
  }
- }catch(e){if(id!==run)return;flush();samples=[];msg('Koneksi terputus · Mencoba lagi…');wait=650}
+ }catch(e){
+  if(id!==run)return
+  if(!lostAt)lostAt=Date.now()
+  if(Date.now()-lostAt>=12000)return end('Host terputus atau mati.')
+  flush();samples=[];msg('Koneksi terputus · Mencoba lagi…');wait=650
+ }
  await new Promise(resolve=>setTimeout(resolve,wait))
  }}
 el('join').onclick=async()=>{

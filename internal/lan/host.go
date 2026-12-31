@@ -181,6 +181,7 @@ func (h *Host) Push(pcm []byte, end time.Time) Packet {
 	p := Packet{Seq: h.seq, Epoch: h.epoch, At: at, Rate: 48000, Channels: 2, PCM: append([]byte(nil), pcm...)}
 	h.ring = append(h.ring, p)
 	if len(h.ring) > 24 {
+		h.ring[0] = Packet{}
 		h.ring = h.ring[1:]
 	}
 	h.notify()

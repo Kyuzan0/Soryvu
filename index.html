@@ -85,7 +85,9 @@ async function poll(){
     best+=0.1
     const s=state
     $('count').textContent=s.count+' speaker aktif'
-    $('song').textContent=decodeURIComponent(s.name)||'Menunggu audio'
+    let songName='Menunggu audio'
+    if(s.name){try{songName=decodeURIComponent(s.name)}catch{songName=s.name}}
+    $('song').textContent=songName
     $('info').textContent=ctx?'Terhubung':'Aktifkan speaker untuk ikut memutar audio'
     if(ctx && s.version!==version){
       stop()

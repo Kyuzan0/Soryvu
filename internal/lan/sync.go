@@ -76,6 +76,10 @@ func (t *timeline) advance(frames int) int {
 	return int(span)
 }
 func interpolate(out, in []float32, ch int) {
+	if ch <= 0 || len(in) < ch || len(out) == 0 {
+		clear(out)
+		return
+	}
 	frames := len(out) / ch
 	for i := 0; i < frames; i++ {
 		x := float64(i) * float64(len(in)/ch) / float64(frames)
