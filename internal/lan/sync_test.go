@@ -1,7 +1,12 @@
 package lan
 
 import (
+	"context"
+	"encoding/json"
+	"io"
 	"math"
+	"net/http"
+	"strings"
 	"testing"
 	"time"
 )
@@ -65,5 +70,42 @@ func TestManualTrimPreserved(t *testing.T) {
 	d.Read(b)
 	if b[240] != .5 || b[0] != 0 {
 		t.Fatal("manual correction lost")
+	}
+}
+
+func TestLivePacketTargetGlobal(t *testing.T) {
+	// Direct mode adds one fixed global offset (+55 ms) regardless of peer jitter.
+	if got := livePacketTarget(1000, true); got != 1055 {
+		t.Fatalf("direct target = %d, want 1055", got)
+	}
+	// Shared VB-CABLE mode keeps the host's exact timestamp untouched.
+	if got := livePacketTarget(1000, false); got != 1000 {
+		t.Fatalf("shared target = %d, want 1000", got)
+	}
+}
+
+type syncRoundTrip func(*http.Request) (*http.Response, error)
+
+func (f syncRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestWarmupClockCollectsSamples(t *testing.T) {
+	calls := 0
+	client := &http.Client{Transport: syncRoundTrip(func(r *http.Request) (*http.Response, error) {
+		calls++
+		b, _ := json.Marshal(Packet{Mode: "live", Epoch: 2, Now: time.Now().UnixMilli() + 25})
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(string(b))),
+			Header:     make(http.Header),
+		}, nil
+	})}
+	r := &Receiver{}
+	var cf clockFilter
+	r.warmupClock(context.Background(), "https://127.0.0.1:4318", "k", 2, &cf, client)
+	if calls != 5 {
+		t.Fatalf("warmup probes = %d, want 5", calls)
+	}
+	if math.Abs(cf.offset-25) > 5 {
+		t.Fatalf("expected warmup offset near +25 ms, got %.2f", cf.offset)
 	}
 }

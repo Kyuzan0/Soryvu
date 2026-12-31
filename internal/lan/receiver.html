@@ -144,8 +144,10 @@ async function stream(id,key){
    for(;i+1936<=bytes.length;i+=1936){
     const header=new DataView(bytes.buffer,i,16)
     const num=header.getUint32(0,true)
-    const stamp=header.getUint32(4,true)+4294967296*header.getUint32(8,true)
     const shared=!!header.getUint8(12)
+    // Match the native receiver's fixed global offset on the direct path so
+    // browser and native speakers share the same presentation timestamp.
+    const stamp=header.getUint32(4,true)+4294967296*header.getUint32(8,true)+(shared?0:55)
     const arrival=performance.now()
     if(arrival+delta-stamp>30)continue
     if(prior&&num===seq+1){
@@ -154,11 +156,7 @@ async function stream(id,key){
     }
     if(seq&&num!==seq+1)next=0
     last=arrival;prior=stamp;seq=num
-    const now=ctx.currentTime
-    const desired=outputAt(stamp-delta+Number(el('trim').value))
-    const safety=.009+Math.min(.028,jitter*.002)
-    extra=Math.max(0,extra-.00015,now+safety-desired)
-    const target=desired+extra
+    const target=outputAt(stamp-delta+Number(el('trim').value))
     queue({bytes:new DataView(bytes.buffer,i+16,1920),Channels:2,Rate:48000,target})
     if(num%25===0)msg((shared?'Sinkron PC + HP':'Siaran cepat')+' · Antrean '+Math.round(Math.max(0,next-ctx.currentTime)*1000)+' ms')
    }

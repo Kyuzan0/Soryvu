@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/egoist/mygo/audio"
 	"io"
+	"math"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -302,9 +303,58 @@ func (r *Receiver) listen(ctx context.Context, url string) {
 	}
 }
 
+// directLiveOffset aligns native and browser receivers on a single shared
+// presentation target for the direct ("Siarkan sistem") path without letting
+// each speaker drift independently via per-device adaptive buffering.
+const directLiveOffset = int64(55)
+
+func livePacketTarget(at int64, direct bool) int64 {
+	if direct {
+		return at + directLiveOffset
+	}
+	return at
+}
+
+func (r *Receiver) warmupClock(ctx context.Context, url, key string, epoch int, clock *clockFilter, client *http.Client) {
+	for i := 0; i < 5; i++ {
+		if ctx.Err() != nil {
+			return
+		}
+		req, err := http.NewRequestWithContext(ctx, "POST", url+"/frame?push=1", nil)
+		if err != nil {
+			return
+		}
+		req.Header.Set("X-Soryvu", "1")
+		req.Header.Set("X-Session", key)
+		start := time.Now()
+		res, err := client.Do(req)
+		if err != nil {
+			return
+		}
+		var f Packet
+		decErr := json.NewDecoder(io.LimitReader(res.Body, 2048)).Decode(&f)
+		status := res.StatusCode
+		res.Body.Close()
+		if status != http.StatusOK || decErr != nil || f.Epoch != epoch || f.Mode != "live" {
+			return
+		}
+		clock.observe(f.Now, start.UnixMilli(), float64(time.Since(start).Microseconds())/1000)
+		if i < 4 {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(25 * time.Millisecond):
+			}
+		}
+	}
+}
+
 func (r *Receiver) stream(parent context.Context, url, key string, epoch int, clock *clockFilter, player *playback, client *http.Client) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
+	// Collect multiple low-RTT clock samples before scheduling live audio so a
+	// single Wi-Fi spike on startup cannot lock two speakers tens of ms apart.
+	r.warmupClock(ctx, url, key, epoch, clock, client)
 	frames := make(chan Packet, 4)
 	go func() {
 		defer close(frames)
@@ -327,11 +377,9 @@ func (r *Receiver) stream(parent context.Context, url, key string, epoch int, cl
 			if _, e := io.ReadFull(res.Body, b[:]); e != nil {
 				return
 			}
-			at := int64(binary.LittleEndian.Uint64(b[4:]))
-			if b[12] == 0 {
-				at += 55
-			} // leave space for the desktop mixer on the direct path
-			p := Packet{Seq: int(binary.LittleEndian.Uint32(b[:])), Epoch: epoch, Mode: "live", Direct: b[12] == 0, At: at, Rate: 48000, Channels: 2, PCM: b[16:]}
+			direct := b[12] == 0
+			at := livePacketTarget(int64(binary.LittleEndian.Uint64(b[4:])), direct)
+			p := Packet{Seq: int(binary.LittleEndian.Uint32(b[:])), Epoch: epoch, Mode: "live", Direct: direct, At: at, Rate: 48000, Channels: 2, PCM: b[16:]}
 			select {
 			case frames <- p:
 			case <-ctx.Done():
@@ -339,10 +387,9 @@ func (r *Receiver) stream(parent context.Context, url, key string, epoch int, cl
 			}
 		}
 	}()
-	tick := time.NewTicker(time.Second)
+	tick := time.NewTicker(500 * time.Millisecond)
 	defer tick.Stop()
 	lastData := time.Now()
-	var reserve int64
 	for {
 		select {
 		case <-ctx.Done():
@@ -351,16 +398,7 @@ func (r *Receiver) stream(parent context.Context, url, key string, epoch int, cl
 			if !ok {
 				return
 			}
-			shift := int64(clock.offset)
-			if p.Direct {
-				slack := p.At - time.Now().UnixMilli() - shift
-				if slack+reserve < 78 {
-					reserve = min(60, reserve+5)
-				} else if slack+reserve > 100 && p.Seq%50 == 0 {
-					reserve = max(0, reserve-1)
-				}
-				p.At += reserve
-			}
+			shift := int64(math.Round(clock.offset))
 			if d := p.At - time.Now().UnixMilli() - shift; d < -10 || d > 500 {
 				continue
 			}
