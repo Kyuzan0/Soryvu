@@ -1,0 +1,370 @@
+package lan
+
+import (
+	"crypto/rand"
+	"crypto/tls"
+	_ "embed"
+	"encoding/binary"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/netip"
+	"sort"
+	"strconv"
+	"sync"
+	"time"
+)
+
+//go:embed receiver.html
+var page []byte
+
+const Port = 4318
+const Lead = 800 * time.Millisecond
+const Block = 80 * time.Millisecond
+
+type Peer struct {
+	Code, IP string
+	seen     time.Time
+	allowed  bool
+}
+type Packet struct {
+	Direct         bool `json:"-"`
+	Now            int64
+	HostLag        int64
+	Epoch          int
+	Mode           string
+	Seq            int
+	At             int64
+	Rate, Channels int
+	PCM            []byte
+}
+type Host struct {
+	beacon         *net.UDPConn
+	beaconTimer    *time.Timer
+	lastSignal     time.Time
+	mu             sync.Mutex
+	server         *http.Server
+	URL, Pin       string
+	peers          map[string]*Peer
+	epoch          int
+	mode           string
+	pcm            []byte
+	rate, channels int
+	start          time.Time
+	offset, lag    time.Duration
+	ring           []Packet
+	seq            int
+	wake           chan struct{}
+	shared         bool
+}
+
+func Addresses() []string {
+	var result []string
+	ips, _ := net.InterfaceAddrs()
+	for _, ip := range ips {
+		p, e := netip.ParsePrefix(ip.String())
+		if e == nil && p.Addr().Is4() && p.Addr().IsPrivate() {
+			result = append(result, p.Addr().String())
+		}
+	}
+	sort.Strings(result)
+	// Prefer the address selected by the local route table. No packet is sent.
+	if c, e := net.Dial("udp4", "192.0.2.1:9"); e == nil {
+		defer c.Close()
+		route := c.LocalAddr().(*net.UDPAddr).IP
+		if len(result) == 0 && route.IsPrivate() {
+			return []string{route.String()}
+		}
+		for i, ip := range result {
+			if ip == c.LocalAddr().(*net.UDPAddr).IP.String() {
+				result[i], result[0] = result[0], result[i]
+			}
+		}
+	}
+	return result
+}
+func Listen(ip string) (*Host, error) {
+	a, e := netip.ParseAddr(ip)
+	if e != nil || !a.Is4() || (!a.IsPrivate() && ip != "127.0.0.1") {
+		return nil, errors.New("pilih alamat IPv4 LAN privat")
+	}
+	l, e := net.Listen("tcp4", net.JoinHostPort(ip, strconv.Itoa(Port)))
+	if e != nil {
+		return nil, e
+	}
+	cfg, pin, e := identity(ip)
+	if e != nil {
+		l.Close()
+		return nil, e
+	}
+	h := New()
+	h.Pin = pin
+	h.URL = "https://" + l.Addr().String()
+	h.server = &http.Server{Handler: h, ReadHeaderTimeout: 4 * time.Second, ReadTimeout: 6 * time.Second, WriteTimeout: 4 * time.Second, IdleTimeout: 10 * time.Second, MaxHeaderBytes: 8192}
+	go h.server.Serve(tls.NewListener(l, cfg))
+	return h, nil
+}
+func New() *Host { return &Host{peers: make(map[string]*Peer), mode: "idle", epoch: 1} }
+func (h *Host) Close() {
+	h.Hide()
+	if h.server != nil {
+		h.server.Close()
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	clear(h.peers)
+	h.reset("idle")
+}
+func (h *Host) notify() {
+	if h.wake != nil {
+		close(h.wake)
+	}
+	h.wake = make(chan struct{})
+}
+func (h *Host) reset(mode string) {
+	h.epoch++
+	h.mode = mode
+	h.pcm = nil
+	h.ring = nil
+	h.seq = 0
+	h.shared = false
+	h.lastSignal = time.Time{}
+	h.notify()
+}
+func (h *Host) Idle() { h.mu.Lock(); defer h.mu.Unlock(); h.reset("idle") }
+func (h *Host) Live() { h.beginLive(false) }
+func (h *Host) beginLive(shared bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.reset("live")
+	h.shared = shared
+}
+
+const LiveBlock = 10 * time.Millisecond
+const LiveBytes = 480 * 2 * 2
+const DirectLead = 55 * time.Millisecond
+const SharedLead = 160 * time.Millisecond
+
+func (h *Host) Push(pcm []byte, end time.Time) Packet {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.mode != "live" || len(pcm) != LiveBytes {
+		return Packet{}
+	}
+	for i := 0; i < len(pcm); i += 2 {
+		sample := int16(binary.LittleEndian.Uint16(pcm[i:]))
+		if sample > 24 || sample < -24 {
+			h.lastSignal = end
+			break
+		}
+	}
+	lead := DirectLead
+	if h.shared {
+		lead = SharedLead
+	}
+	at := end.Add(lead - LiveBlock).UnixMilli()
+	if n := len(h.ring); n > 0 {
+		target := h.ring[n-1].At + LiveBlock.Milliseconds()
+		if abs64(at-target) <= 25 {
+			at = target
+		} else {
+			h.epoch++
+			h.ring = nil
+			h.seq = 0
+		}
+	}
+	h.seq++
+	p := Packet{Seq: h.seq, Epoch: h.epoch, At: at, Rate: 48000, Channels: 2, PCM: append([]byte(nil), pcm...)}
+	h.ring = append(h.ring, p)
+	if len(h.ring) > 24 {
+		h.ring = h.ring[1:]
+	}
+	h.notify()
+	return p
+}
+func (h *Host) File(pcm []byte, rate, channels int, start time.Time, offset time.Duration) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.reset("file")
+	frame := min(int(offset.Seconds()*float64(rate)), len(pcm)/(2*channels))
+	h.pcm = pcm[frame*channels*2:]
+	h.rate = rate
+	h.channels = channels
+	h.start = start
+	h.offset = offset
+	h.lag = 0
+}
+func (h *Host) frame(now time.Time, epoch, after int) Packet {
+	p := Packet{Mode: h.mode, Epoch: h.epoch, Now: now.UnixMilli()}
+	if epoch != h.epoch {
+		after = 0
+	}
+	if h.mode == "live" {
+		for _, f := range h.ring {
+			if f.Seq > after && f.At+LiveBlock.Milliseconds() > p.Now {
+				p.Seq, p.At, p.Rate, p.Channels, p.PCM = f.Seq, f.At, f.Rate, f.Channels, f.PCM
+				break
+			}
+		}
+	} else if h.mode == "file" {
+		p.HostLag = h.lag.Milliseconds()
+		idx := max(0, int((now.Sub(h.start)-h.lag)/Block), after)
+		at := h.start.Add(time.Duration(idx) * Block)
+		if at.After(now.Add(Lead)) {
+			return p
+		}
+		frame := func(n int) int { return min(len(h.pcm), int(int64(n)*int64(h.rate)*80/1000)*2*h.channels) }
+		lo, hi := frame(idx), frame(idx+1)
+		if hi > lo {
+			p.Seq = idx + 1
+			p.At = at.UnixMilli()
+			p.Rate = h.rate
+			p.Channels = h.channels
+			p.PCM = h.pcm[lo:hi]
+		}
+	}
+	return p
+}
+func (h *Host) cleanup(now time.Time) {
+	for key, p := range h.peers {
+		if now.Sub(p.seen) > 12*time.Second {
+			delete(h.peers, key)
+		}
+	}
+}
+func (h *Host) Peers() (pending Peer, active int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.cleanup(time.Now())
+	for _, p := range h.peers {
+		if p.allowed {
+			active++
+		} else if pending.Code == "" || p.Code < pending.Code {
+			pending = *p
+		}
+	}
+	return
+}
+func (h *Host) Decide(code string, allow bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for k, p := range h.peers {
+		if p.Code == code && !p.allowed {
+			if allow {
+				p.allowed = true
+			} else {
+				delete(h.peers, k)
+			}
+			return
+		}
+	}
+}
+func token(n int) string { b := make([]byte, n); rand.Read(b); return hex.EncodeToString(b) }
+func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'")
+	if h.URL != "" && (r.TLS == nil || "https://"+r.Host != h.URL) {
+		w.WriteHeader(403)
+		return
+	}
+	if r.Method == "GET" && r.URL.Path == "/" {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Write(page)
+		return
+	}
+	if r.Method != "POST" || r.Header.Get("X-Soryvu") != "1" {
+		w.WriteHeader(403)
+		return
+	}
+	ip, _, _ := net.SplitHostPort(r.RemoteAddr)
+	now := time.Now()
+	h.mu.Lock()
+	h.cleanup(now)
+	w.Header().Set("Content-Type", "application/json")
+	if r.URL.Path == "/join" {
+		if len(h.peers) >= 16 {
+			h.mu.Unlock()
+			w.WriteHeader(429)
+			return
+		}
+		key, code := token(24), token(4)
+		h.peers[key] = &Peer{Code: code, IP: ip, seen: now}
+		h.mu.Unlock()
+		fmt.Fprintf(w, `{"Key":"%s","Code":"%s"}`, key, code)
+		return
+	}
+	key := r.Header.Get("X-Session")
+	peer := h.peers[key]
+	if peer == nil || peer.IP != ip {
+		h.mu.Unlock()
+		w.WriteHeader(403)
+		return
+	}
+	if r.URL.Path == "/leave" {
+		delete(h.peers, key)
+		h.mu.Unlock()
+		w.WriteHeader(204)
+		return
+	}
+	if r.URL.Path == "/stream" {
+		if !peer.allowed {
+			h.mu.Unlock()
+			w.WriteHeader(403)
+			return
+		}
+		epoch := h.epoch
+		h.mu.Unlock()
+		h.stream(w, r, key, epoch)
+		return
+	}
+	if r.URL.Path != "/frame" {
+		h.mu.Unlock()
+		w.WriteHeader(404)
+		return
+	}
+	peer.seen = now
+	if !peer.allowed {
+		h.mu.Unlock()
+		w.WriteHeader(202)
+		return
+	}
+	q := r.URL.Query()
+	epoch, _ := strconv.Atoi(q.Get("epoch"))
+	after, _ := strconv.Atoi(q.Get("after"))
+	if after < 0 || after > 100000000 {
+		h.mu.Unlock()
+		w.WriteHeader(400)
+		return
+	}
+	p := h.frame(now, epoch, after)
+	if h.mode == "live" && q.Get("push") == "1" {
+		p.PCM = nil
+	}
+	h.mu.Unlock()
+	json.NewEncoder(w).Encode(p)
+}
+
+// Observe the position already heard on the host. Keep the transport clock
+// separate so a new measurement cannot introduce gaps between PCM blocks.
+func (h *Host) Observe(now time.Time, pos time.Duration) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.mode != "file" || pos <= h.offset || now.Before(h.start) {
+		return
+	}
+	lag := now.Sub(h.start) - (pos - h.offset)
+	if lag < -350*time.Millisecond || lag > 350*time.Millisecond {
+		return
+	}
+	h.lag += (lag - h.lag) / 4
+}
+
+func (h *Host) HasSignal() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.mode == "live" && time.Since(h.lastSignal) < 1300*time.Millisecond
+}

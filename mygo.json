@@ -1,0 +1,9 @@
+{
+  "name": "Soryvu",
+  "identifier": "local.soryvu.desktop",
+  "version": "0.3.0",
+  "out": "build",
+  "android": {
+    "minSdk": 26
+  }
+}

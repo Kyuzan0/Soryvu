@@ -1,0 +1,54 @@
+# Status — Soryvu
+
+31 Desember 2026 · Build lokal Windows x64
+
+## Rencana
+
+**Berjalan - v0.3.0** - Build lokal dan tombol Cek update tersedia. Draft publik menunggu konfigurasi signing dan pengujian distribusi. [Panduan](docs/VERSIONING.md).
+
+**Berjalan - discovery manual v0.2.0** - Implementasi dan tes PC selesai. Uji berikutnya pada HP fisik dengan Tampilkan 60 dtk dan Cari host.
+
+**Berjalan - v0.2.0** - Uji host WAV Android, DNS lokal, USB via ADB dan Bluetooth PAN. Bluetooth RFCOMM dan USB tanpa ADB atau jaringan belum diimplementasikan.
+
+**Berjalan · Android v0.2.0** — [M01–M05](docs/planning/MOBILE.md). Receiver dan kontrol media tersedia dalam APK debug ARM64 di build/discovery-mobile/android. SDK, NDK, JDK dan adb tersedia.
+
+Validasi lintas perangkat, terutama sinkronisasi fisik dan latensi perangkat Bluetooth.
+
+## Progres
+
+**Selesai · Audit v0.2.0** — [Laporan dan bukti reproduksi](docs/planning/AUDIT.md). Pengguna melaporkan berhasil mencoba aplikasi Android. Durasi dan skenario spesifik belum tercatat.
+
+**Berjalan · v0.2.0** — Validasi fisik PC dan HP masih terbuka.
+
+Implementasi S01–S10 mencakup pemutar, persetujuan host, receiver desktop dan browser, jeda, pengaturan volume dan waktu, audio sistem, satu keluaran WAV tambahan serta alat ukur. Lihat [cakupan per tahap](docs/planning/BACKLOG.md) dan [panduan](README.md).
+
+**Selesai - regresi pascaaudit v0.2.0** - Monitor tetap aktif saat HP keluar, trim live dibatasi, stream macet dideteksi, status media mengikuti host. Windows dan Android memakai TLS 1.3 dengan sidik jari wajib. Build lokal perlu dipasang berpasangan.
+
+## Verifikasi
+
+- v0.3.0 - npm run verify, go test ./..., go vet ./... dan npm run kit:check:strict lulus setelah koreksi inisialisasi manifest tambahan. Peninjauan indeks Git tidak menemukan artefak build, file signing, data audio atau environment lokal.
+
+- v0.3.0 - npm run build:local berhasil. APK ARM64 debug lolos apksigner dan aapt2 dengan versionCode 300. Tes respons GitHub memakai simulasi. Pengujian pembaruan nyata menunggu rilis publik. Workflow draft belum dijalankan.
+
+- Discovery manual lulus go test -race terpilih pada adaptor virtual, mencakup broadcast, sembunyikan, batas waktu, data tidak valid, hasil terlambat dan pin salah. TestLANPair, npm run verify dan npm run kit:check:strict lulus. ADB kosong.
+
+- npm run verify (termasuk go test ./... dan go vet ./...), npm run kit:check:strict dan node --check server.js lulus. Pemindai melewati cache biner Gradle di atas 512 KB. Prototipe Node belum diuji dengan sertifikat lokal.
+- go test -race -count=1 -p 1 -timeout 70s ./... lulus termasuk Edge, dua sesi PC, loopback dan VB-CABLE di satu mesin. Tes aliran macet, monitor, pin salah, kanal, trim dan status media lulus.
+- go tool mygo build -o build/discovery dan build Android debug arm64 ke build/discovery-mobile lulus. apksigner verify lulus. APK SHA-256 FCBF44D1EBD4BE5A53540A7841C58B66DEA0BCED3214D02BEFB490E59AC67835.
+
+## Kendala
+
+
+**Terhambat · Android v0.2.0** — adb devices kosong. Instalasi bersih, kontrol layar terkunci, uji 30 menit, baterai dan pengukuran PC–HP memerlukan HP fisik.
+
+Belum ada hasil pengukuran dua perangkat fisik. Instalasi, browser ponsel asli, kabel USB dan speaker Bluetooth fisik belum diuji. TLS wajib. Tidak ada publikasi atau perubahan firewall.
+
+## Langkah berikutnya
+
+Ukur keluaran dua perangkat nyata dan uji jaringan padat.
+
+Koreksi waktu LAN otomatis aktif bawaan di desktop dan browser. Kalibrasi akustik masih memerlukan dua keluaran fisik.
+
+## Build lokal 0.3.0
+
+Gunakan build/local/v0.3.0/assets. Build lama belum mendukung TLS. Mode cepat memakai aliran 10 ms, sedangkan mode sinkron memakai CABLE Input dan jam bersama. Hasil pengujian lokal mencakup sinyal VB-CABLE sintetis, monitor PC tanpa suara dan dua konteks Edge. Belum tersedia pengukuran akustik PC dan HP fisik.

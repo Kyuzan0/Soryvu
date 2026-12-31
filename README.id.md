@@ -1,0 +1,77 @@
+# Soryvu
+
+## Pembaruan
+
+Tekan **Cek update** di Windows atau Android. Jika tersedia, pilih **Catatan rilis** atau **Unduh** untuk membuka paket di browser. Pasang setelah sesi audio selesai. [Rilis GitHub](https://github.com/Kyuzan0/Soryvu/releases) hanya menampilkan versi yang sudah diterbitkan. Build lokal memakai kunci debug Android. Lihat [panduan versi](docs/VERSIONING.md) sebelum beralih ke APK distribusi.
+
+## Desktop Windows x64
+
+Buka `build/local/v0.3.0/desktop/windows-amd64/Soryvu.exe`. Klik **Audio uji** lalu **Putar / Jeda** untuk mendengar satu pulsa setiap detik selama 12 detik. Mulai dengan volume rendah. Gunakan **Pilih WAV** untuk PCM 16-bit, mono atau stereo, 8–192 kHz, maksimal 128 MiB. **Berhenti** mengembalikan posisi ke awal. Volume hanya berlaku untuk pemutar ini.
+
+Build dari sumber dengan Go 1.27.5 dan MyGo v1.0.0-beta.19 menggunakan `npm run build:local`. Jalankan langsung dengan `go run .`. Lihat [pengujian](docs/TESTING.md), [desain](DESIGN.md) dan [progres](STATUS.md).
+
+## Menghubungkan speaker
+
+Perbarui kedua perangkat. Android dan Windows menerima URL lengkap atau IP diikuti tanda # dan 24 digit heksadesimal yang ditampilkan host. Sidik jari adalah awalan SHA-256 sertifikat, berubah setiap host dimulai dan berlaku maksimal tujuh hari. Ambil langsung dari layar host. Untuk browser, cocokkan awalan SHA-256 lewat detail sertifikat sebelum menerima sertifikat lokal. Bila browser tidak memungkinkan verifikasi, gunakan aplikasi native. Jangan abaikan peringatan tanpa memeriksa.
+
+**Discovery Android** nonaktif saat aplikasi dibuka. Pada PC atau Android yang menjadi host, mulai host lalu tekan **Tampilkan 60 dtk**. Tekan **Cari host** di HP penerima. Setelah tiga detik, cocokkan 24 karakter sidik jari dengan layar host dan pilih **Cocok, gabung**. Cocokkan kode sesi lalu izinkan di host. Tekan **Sembunyikan** untuk menghentikan pengumuman tanpa memutus audio. Daftar hasil adalah cuplikan, tekan Cari host lagi untuk memperbarui.
+
+Pengumuman UDP lokal port 4319 hanya memuat penanda aplikasi dan sidik jari publik. Tidak ada audio atau kode sesi. Bila broadcast diblokir, gunakan alamat manual melalui TLS pada TCP 4318.
+
+**Cari host DNS** di desktop mencoba layanan _soryvu._tcp.local atau nama soryvu.local dan soryvu melalui resolver sistem. Perlu alias atau rekaman DNS lokal. Sidik jari tetap diisi sendiri. Untuk pasangan stereo, pilih Kiri pada satu receiver dan Kanan pada lainnya.
+
+Untuk USB dengan debugging Android yang sudah diotorisasi, pilih IP 127.0.0.1 di PC dan jalankan adb reverse tcp:4318 tcp:4318 dengan satu HP terhubung. Gunakan alamat loopback beserta sidik jari di HP. Setelah selesai jalankan adb reverse --remove tcp:4318. Bluetooth PAN dan tethering USB memakai IP adaptor privat seperti LAN.
+
+Di Android tekan **Host WAV**, izinkan speaker setelah mencocokkan kode, lalu pilih WAV. Jeda menghentikan siaran hingga dilanjutkan. Uji dengan layar aktif dahulu.
+
+
+1. Di Windows buka **Pemutar / LAN**. Pilih IP adaptor LAN dengan **Ganti IP**, lalu **Mulai host**. Gunakan hanya jaringan tepercaya. Server HTTPS port 4318 terikat pada satu alamat IPv4 privat. Aplikasi tidak mengubah firewall.
+2. Buka URL yang tampil di browser ponsel lalu tekan **Aktifkan speaker**. Di komputer penerima, jalankan Soryvu, buka menu LAN, masukkan IP#sidik-jari, lalu tekan **Gabung**.
+3. Cocokkan kode delapan karakter. Tekan **Izinkan** atau **Tolak** pada host. Kembali ke pemutar dan coba **Audio uji** lalu **Putar / Jeda**. Biarkan tab penerima aktif.
+4. Atur volume masing-masing perangkat. Koreksi waktu berjalan otomatis di desktop dan browser. Biarkan slider di **0 ms**. Gunakan trim hanya jika masih ada selisih fisik, misalnya dari Bluetooth. Geser ke kiri bila speaker terlambat. Untuk menutup seluruh sesi tekan **Putuskan**. Koneksi yang hilang lebih dari 12 detik memerlukan persetujuan ulang.
+
+### Speaker PC dan HP bersamaan
+
+Pilih **Sinkron PC + HP** setelah mengizinkan HP. Mode ini memakai VB-Audio Virtual Cable. Biarkan speaker fisik menjadi keluaran default Windows dan biarkan Soryvu memakai keluaran tersebut.
+
+1. Putar audio di aplikasi sumber, misalnya YouTube di browser PC.
+2. Klik **Mixer Windows**. Di bagian aplikasi, pilih output **CABLE Input (VB-Audio Virtual Cable)** hanya untuk aplikasi sumber. Hindari CABLE In 16ch. Jangan arahkan Soryvu ke kabel virtual dan jangan aktifkan Listen to this device.
+3. Periksa indikator **Sinyal masuk**. Buka ulang tab HP jika sebelumnya terhubung ke versi lama. Gunakan trim 0 ms dahulu.
+4. Setelah selesai, kembalikan output aplikasi sumber ke **Default** agar tetap terdengar tanpa Soryvu. Klik **Hentikan siaran**.
+
+PC dan HP mengikuti target pemutaran bersama 160 ms setelah awal blok. Ini menambah latensi terhadap video. Perbedaan latensi fisik seperti Bluetooth mungkin masih membutuhkan trim di HP. Jika HP lebih cepat, geser trim ke kanan.
+
+### Mode cepat
+
+Untuk seluruh keluaran default Windows tanpa mengganti rute, gunakan **Siarkan sistem**. Speaker PC tetap langsung berbunyi. Target awal HP 55 ms dengan penyesuaian buffer. Selisih aktual bergantung pada jaringan dan perangkat. Jangan membuka receiver di PC sumber untuk mode ini karena bisa menimbulkan gema.
+
+**Bluetooth dan kabel** — Sambungkan speaker di Windows terlebih dahulu. Tombol **Mixer Windows** membuka pengaturan audio per aplikasi. Tekan **Speaker WAV +** berulang kali untuk memilih satu keluaran WAV tambahan selain speaker utama atau kembali ke Nonaktif. Hindari memilih speaker utama dua kali. Slider di sebelah nama perangkat mengatur volume salinan. Untuk ponsel, Ethernet, Wi-Fi, USB tethering dan Bluetooth PAN hanya dapat dipakai jika keduanya memiliki IP privat yang saling terjangkau. Belum ada protokol Bluetooth atau USB langsung antaraplikasi.
+
+**Privasi** — TLS 1.3 wajib pada semua koneksi aplikasi. Jangan gunakan jaringan publik atau bagikan audio sensitif. Jika host tidak terjangkau, periksa apakah adaptor sudah benar, jaringan mengisolasi klien, atau firewall memblokir aplikasi.
+
+## Kalibrasi
+
+Buka PowerShell di folder yang berisi calibrate.exe. Pastikan tersedia ruang untuk WAV 115 MB dan rekaman hasil pengujian.
+
+```powershell
+.\calibrate.exe -generate pulsa.wav
+.\calibrate.exe -measure rekaman.wav
+```
+
+Putar pulsa.wav dari host. Rekam dua speaker dengan satu perekam stereo selama 10 menit. Isolasi sumber dengan satu mikrofon dekat tiap speaker, host di kanal kiri dan penerima di kanan. Gunakan PCM 16-bit 48 kHz. Hindari kliping dan kebocoran antarkanal. Nilai positif berarti speaker kanan terlambat. Ambang percobaan p95 sebesar 20 ms berlaku untuk 600 pulsa lengkap. Ukuran ini hanya membandingkan dua keluaran. Mengukur latensi sumber memerlukan referensi waktu terpisah.
+
+
+
+
+
+## Receiver Android
+
+Build uji Android ARM64 memakai Go 1.27.5, MyGo v1.0.0-beta.19, JDK 21, Android SDK 36 dan NDK 28.2.13676358. Dari root proyek jalankan:
+
+```powershell
+npm run build:local
+```
+
+Pasang APK dari build/local/v0.3.0/assets pada HP uji. Jalankan host Soryvu di PC, masukkan alamatnya di aplikasi HP, lalu cocokkan kode dan tekan **Izinkan** pada host. Mulai putar di PC dan tunggu kontrol media muncul sebelum mengunci layar. Untuk mendengar suara gabungan di ruangan yang sama, gunakan **Sinkron PC + HP** pada host. Volume dan koreksi tambahan di aplikasi hanya memengaruhi HP.
+
+Gunakan kontrol media untuk menjeda, melanjutkan atau menutup receiver. Bila host mengakhiri sesi atau izin kedaluwarsa, buka aplikasi dan gabung lagi. Untuk menguji layar terkunci, ikuti [matriks penerimaan mobile](docs/planning/MOBILE.md).

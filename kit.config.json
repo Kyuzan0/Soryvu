@@ -1,0 +1,200 @@
+{
+  "$schema": "./kit.config.schema.json",
+  "version": 1,
+  "release": {
+    "enabled": false,
+    "branch": "main",
+    "autoTag": true,
+    "autoRelease": false,
+    "draft": false,
+    "platforms": [
+      "windows"
+    ],
+    "artifactDir": "dist"
+  },
+  "deploy": {
+    "enabled": false,
+    "provider": "none",
+    "environment": "production",
+    "requireApproval": true,
+    "healthCheck": true,
+    "autoRollback": false
+  },
+  "project": {
+    "name": "Soryvu",
+    "slug": "soryvu",
+    "repositoryUrl": "https://github.com/Kyuzan0/Soryvu",
+    "stack": [
+      "go"
+    ]
+  },
+  "environment": {
+    ".env": [
+      "APP_ENV",
+      "LOG_LEVEL"
+    ],
+    ".dev.vars": []
+  },
+  "validation": {
+    "requiredFiles": [
+      "README.md",
+      "README.id.md",
+      "PRD.md",
+      "DESIGN.md",
+      "CHANGELOG.md",
+      "STATUS.md",
+      "AGENTS.md",
+      "CONTRIBUTING.md",
+      "SECURITY.md",
+      "LICENSE",
+      "docs/RELEASE-CHECKLIST.md",
+      "docs/DEPLOYMENT.md",
+      "docs/VERSIONING.md",
+      ".github/workflows/project-health.yml",
+      ".github/workflows/dependency-review.yml",
+      ".github/workflows/release.yml",
+      ".github/workflows/deploy.yml",
+      ".github/workflows/rollback.yml",
+      "docs/adr/README.md",
+      "docs/adr/0000-template.md",
+      "docs/planning/README.md",
+      "docs/planning/BACKLOG.md",
+      "docs/planning/sprints/00-template.md",
+      "docs/RUNBOOK.md",
+      ".github/pull_request_template.md"
+    ],
+    "headingRules": {
+      "STATUS.md": [
+        "^# +Status\\b",
+        "^## +(Rencana|Plan) *$",
+        "^## +(Progres|Progress) *$",
+        "^## +(Kendala|Blockers) *$",
+        "^## +(Verifikasi|Verification) *$",
+        "^## +(Langkah berikutnya|Next steps) *$"
+      ],
+      "README.md": [
+        "^#\\s+.+"
+      ],
+      "README.id.md": [
+        "^#\\s+.+"
+      ],
+      "PRD.md": [
+        "^#\\s+PRD\\b",
+        "^##\\s+.*(Kebutuhan fungsional|Functional requirements)",
+        "^##\\s+.*(Metrik keberhasilan|Success metrics)"
+      ],
+      "DESIGN.md": [
+        "^#\\s+Design\\b",
+        "^##\\s+.*(Arsitektur sistem|System architecture)",
+        "^##\\s+.*(Keamanan dan privasi|Security and privacy)"
+      ],
+      "CHANGELOG.md": [
+        "^#\\s+Changelog\\b",
+        "^##\\s+\\[Unreleased\\]"
+      ],
+      "AGENTS.md": [
+        "^#\\s+AGENTS",
+        "^##\\s+.*(Perintah kerja|Commands)",
+        "^##\\s+.*(Batas kerja|Boundaries)"
+      ],
+      "CONTRIBUTING.md": [
+        "^#\\s+"
+      ],
+      "SECURITY.md": [
+        "^#\\s+"
+      ],
+      "docs/RELEASE-CHECKLIST.md": [
+        "^#\\s+"
+      ],
+      "docs/adr/0000-template.md": [
+        "^#\\s+ADR-0000"
+      ],
+      "docs/planning/README.md": [
+        "^#\\s+"
+      ],
+      "docs/planning/BACKLOG.md": [
+        "^#\\s+"
+      ],
+      "docs/planning/sprints/00-template.md": [
+        "^#\\s+Sprint"
+      ],
+      "docs/RUNBOOK.md": [
+        "^#\\s+"
+      ]
+    },
+    "placeholderScanFiles": [
+      "STATUS.md",
+      "README.md",
+      "README.id.md",
+      "PRD.md",
+      "DESIGN.md",
+      "AGENTS.md",
+      "SECURITY.md",
+      "LICENSE",
+      "CHANGELOG.md",
+      "docs/TECH-STACK.md",
+      "docs/TESTING.md",
+      "docs/planning/BACKLOG.md",
+      "docs/RUNBOOK.md",
+      ".github/ISSUE_TEMPLATE/config.yml",
+      "kit.config.json"
+    ],
+    "criticalPlaceholders": [
+      "{{PROJECT_NAME}}",
+      "{{SECURITY_CONTACT}}",
+      "{{REPO_URL}}",
+      "{{COPYRIGHT_HOLDER}}",
+      "{{YEAR}}"
+    ],
+    "secretScan": {
+      "enabled": true,
+      "ignoredDirectories": [
+        ".git",
+        "node_modules",
+        "dist",
+        "build",
+        "coverage",
+        ".next",
+        ".turbo"
+      ],
+      "ignoredPaths": [
+        "scripts/validate-kit.mjs",
+        "scripts/__tests__"
+      ]
+    }
+  },
+  "versionSync": {
+    "extraManifests": ["mygo.json", "mobile/mygo.json", "internal/update/version.json"],
+    "requiredManifests": [
+      "package.json"
+    ],
+    "enabled": true,
+    "changelog": "CHANGELOG.md",
+    "syncLockfile": true,
+    "ignoredDirectories": [
+      ".git",
+      ".next",
+      ".nuxt",
+      ".output",
+      ".pnpm-store",
+      ".svelte-kit",
+      ".turbo",
+      ".venv",
+      ".vercel",
+      "__fixtures__",
+      "build",
+      "coverage",
+      "dist",
+      "examples",
+      "fixtures",
+      "node_modules",
+      "out",
+      "storybook-static",
+      "target",
+      "tmp",
+      "vendor",
+      "venv"
+    ],
+    "ignoredPaths": []
+  }
+}

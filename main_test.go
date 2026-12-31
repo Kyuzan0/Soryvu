@@ -1,0 +1,159 @@
+package main
+
+import (
+	"errors"
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+	"os"
+	"soryvu/internal/lan"
+	"testing"
+	"time"
+)
+
+func TestMain(m *testing.M) {
+	if os.Getenv("SORYVU_WINDOW_TEST") != "1" {
+		os.Exit(m.Run())
+	}
+	ok := false
+	time.AfterFunc(15*time.Second, func() { os.Exit(2) })
+	run(func(w *mygo.Window) {
+		time.AfterFunc(1300*time.Millisecond, func() {
+			mygo.RunOnMain(func() {
+				x, y := w.ContentSize()
+				ok = w.IsVisible() && w.Title() == "Soryvu" && x > 0 && y > 0
+				w.Close()
+			})
+		})
+	})
+	if !ok {
+		os.Exit(1)
+	}
+}
+func TestControls(t *testing.T) {
+	a := newApp()
+	tt := ui.NewTester(a.view, 600, 560)
+	click := func(name string) {
+		t.Helper()
+		if e := tt.Click(name); e != nil {
+			t.Fatal(e)
+		}
+	}
+	click("Putar / Jeda")
+	if a.playing {
+		t.Fatal("played empty track")
+	}
+	click("Audio uji")
+	if a.song == nil || !tt.HasText("Pulsa uji · 12 detik") {
+		t.Fatal(tt.Texts())
+	}
+	p := a.song.Player
+	defer p.Close()
+	a.volume.Set(.23)
+	tt.Texts()
+	if p.Volume() != .23 {
+		t.Fatal("volume", p.Volume())
+	}
+	a.accept(nil, "bad", errors.New("bad"))
+	if a.song.Player != p {
+		t.Fatal("lost previous track")
+	}
+	a.outputError = func() error { return errors.New("no speaker") }
+	a.volume.Set(0)
+	tt.Texts()
+	click("Putar / Jeda")
+	a.update()
+	if p.Playing() || a.playing {
+		t.Fatal("advanced without output")
+	}
+	a.outputError = func() error { return nil }
+	click("Putar / Jeda")
+	if !p.Playing() {
+		t.Fatal("retry failed")
+	}
+	click("Putar / Jeda")
+	if p.Playing() {
+		t.Fatal("not paused")
+	}
+	click("Putar / Jeda")
+	click("Berhenti")
+	if p.Playing() || p.Position() != 0 {
+		t.Fatal("not rewound")
+	}
+}
+func TestLANPair(t *testing.T) {
+	if os.Getenv("SORYVU_PAIR_TEST") != "1" {
+		t.Skip("temporary private LAN listener")
+	}
+	a := newApp()
+	tt := ui.NewTester(a.view, 600, 580)
+	click := func(name string) {
+		t.Helper()
+		if e := tt.Click(name); e != nil {
+			t.Fatal(e)
+		}
+	}
+	click("Audio uji")
+	defer a.song.Player.Close()
+	a.volume.Set(0)
+	tt.Texts()
+	click("Pemutar / LAN")
+	if ip := os.Getenv("SORYVU_TEST_IP"); ip != "" {
+		a.addr.Set(ip)
+	}
+	click("Mulai host")
+	if a.h == nil {
+		t.Fatal(a.line.Peek())
+	}
+	defer a.disconnect()
+	b := newApp()
+	b.volume.Set(0)
+	b.remote.Set(a.h.URL + "#" + a.h.Pin)
+	b.connect()
+	if b.r == nil {
+		t.Fatal(b.line.Peek())
+	}
+	defer b.disconnect()
+	wait := func(predicate func() bool) {
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			a.tick()
+			b.tick()
+			if predicate() {
+				return
+			}
+			time.Sleep(30 * time.Millisecond)
+		}
+		t.Fatal(a.mode.Peek(), b.line.Peek())
+	}
+	wait(func() bool { return a.pending.Code != "" })
+	click("Izinkan")
+	wait(func() bool { _, n := a.h.Peers(); return n == 1 })
+	click("Pemutar / LAN")
+	click("Putar / Jeda")
+	wait(func() bool { return a.song.Player.Playing() && b.line.Peek() == "Terhubung · Streaming" })
+	click("Putar / Jeda")
+	wait(func() bool { return !a.song.Player.Playing() && b.line.Peek() == "Terhubung · Menunggu audio" })
+	click("Berhenti")
+	click("Pemutar / LAN")
+	click("Putuskan")
+	if a.h != nil {
+		t.Fatal("host still running")
+	}
+}
+
+func TestMonitorSurvivesLastPeer(t *testing.T) {
+	a := newApp()
+	a.h = lan.New()
+	a.h.Live()
+	a.monitor = &lan.Receiver{}
+	stopped := false
+	a.end = func() { stopped = true }
+	a.tick()
+	if stopped || a.monitor == nil {
+		t.Fatal("monitor stopped")
+	}
+	a.disconnect()
+	if !stopped {
+		t.Fatal("explicit stop ignored")
+	}
+}
