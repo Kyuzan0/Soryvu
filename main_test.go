@@ -31,7 +31,7 @@ func TestMain(m *testing.M) {
 }
 func TestControls(t *testing.T) {
 	a := newApp()
-	tt := ui.NewTester(a.view, 600, 560)
+	tt := ui.NewTester(a.view, 920, 680)
 	click := func(name string) {
 		t.Helper()
 		if e := tt.Click(name); e != nil {
@@ -85,7 +85,7 @@ func TestLANPair(t *testing.T) {
 		t.Skip("temporary private LAN listener")
 	}
 	a := newApp()
-	tt := ui.NewTester(a.view, 600, 580)
+	tt := ui.NewTester(a.view, 920, 680)
 	click := func(name string) {
 		t.Helper()
 		if e := tt.Click(name); e != nil {
@@ -96,7 +96,8 @@ func TestLANPair(t *testing.T) {
 	defer a.song.Player.Close()
 	a.volume.Set(0)
 	tt.Texts()
-	click("Pemutar / LAN")
+	a.page.Set("host")
+	tt.Frame()
 	if ip := os.Getenv("SORYVU_TEST_IP"); ip != "" {
 		a.addr.Set(ip)
 	}
@@ -126,15 +127,18 @@ func TestLANPair(t *testing.T) {
 		t.Fatal(a.mode.Peek(), b.line.Peek())
 	}
 	wait(func() bool { return a.pending.Code != "" })
+	tt.Frame()
 	click("Izinkan")
 	wait(func() bool { _, n := a.h.Peers(); return n == 1 })
-	click("Pemutar / LAN")
+	a.page.Set("player")
+	tt.Frame()
 	click("Putar / Jeda")
 	wait(func() bool { return a.song.Player.Playing() && b.line.Peek() == "Terhubung · Streaming" })
 	click("Putar / Jeda")
 	wait(func() bool { return !a.song.Player.Playing() && b.line.Peek() == "Terhubung · Menunggu audio" })
 	click("Berhenti")
-	click("Pemutar / LAN")
+	a.page.Set("host")
+	tt.Frame()
 	click("Putuskan")
 	if a.h != nil {
 		t.Fatal("host still running")

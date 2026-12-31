@@ -2,43 +2,91 @@ package main
 
 import (
 	"fmt"
+	"os/exec"
+	"time"
+
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"os/exec"
 	"soryvu/internal/audio"
 	"soryvu/internal/lan"
-	"time"
+	"soryvu/internal/update"
 )
 
+const outputDisabledLabel = "Nonaktif"
+
 type network struct {
-	visible                                 *ui.Signal[bool]
-	monitor                                 *lan.Receiver
-	liveOn                                  *ui.Signal[bool]
-	extra                                   *audio.Output
-	mirror                                  *audio.Mirror
-	device                                  *ui.Signal[string]
-	level                                   *ui.Signal[float64]
-	h                                       *lan.Host
-	r                                       *lan.Receiver
-	end                                     func()
-	done                                    <-chan error
-	pending                                 lan.Peer
-	addr, link, line, request, remote, mode *ui.Signal[string]
-	tab                                     *ui.Signal[bool]
-	channel                                 *ui.Signal[int]
-	delay                                   *ui.Signal[float64]
-	start                                   time.Time
+	visible, liveOn, hosting, receiving, hasPending, copied *ui.Signal[bool]
+	peerCount                                               *ui.Signal[int]
+	monitor                                                 *lan.Receiver
+	extra                                                   *audio.Output
+	mirror                                                  *audio.Mirror
+	device                                                  *ui.Signal[string]
+	outputChoices                                           []string
+	ipChoices                                               []string
+	level                                                   *ui.Signal[float64]
+	h                                                       *lan.Host
+	r                                                       *lan.Receiver
+	end                                                     func()
+	done                                                    <-chan error
+	pending                                                 lan.Peer
+	addr, link, line, lineKind, request, remote, mode       *ui.Signal[string]
+	channel                                                 *ui.Signal[int]
+	delay                                                   *ui.Signal[float64]
+	start                                                   time.Time
+}
+
+func availableIPs() []string {
+	ips := append(lan.Addresses(), "127.0.0.1")
+	if len(ips) == 0 {
+		return []string{"127.0.0.1"}
+	}
+	return ips
+}
+
+func availableOutputNames() []string {
+	devices := audio.Outputs()
+	names := make([]string, 0, len(devices)+1)
+	names = append(names, outputDisabledLabel)
+	for _, d := range devices {
+		names = append(names, d.Name)
+	}
+	return names
 }
 
 func networkUI() *network {
-	addr := ""
-	if ips := lan.Addresses(); len(ips) > 0 {
-		addr = ips[0]
-	}
+	ips := availableIPs()
+	addr := ips[0]
 	str := func(v string) *ui.Signal[string] { return ui.NewSignal(v) }
-	return &network{visible: ui.NewSignal(false), channel: ui.NewSignal(0), liveOn: ui.NewSignal(false), device: str("Nonaktif"), level: ui.NewSignal(0.4), tab: ui.NewSignal(false), addr: str(addr), link: str("Host nonaktif"), line: str("Gunakan alamat lengkap dengan sidik jari TLS."), request: str("Belum ada permintaan"), remote: str(""), mode: str("AUDIO LOKAL"), delay: ui.NewSignal(0.0)}
+	return &network{
+		visible:       ui.NewSignal(false),
+		liveOn:        ui.NewSignal(false),
+		hosting:       ui.NewSignal(false),
+		receiving:     ui.NewSignal(false),
+		hasPending:    ui.NewSignal(false),
+		copied:        ui.NewSignal(false),
+		peerCount:     ui.NewSignal(0),
+		channel:       ui.NewSignal(0),
+		device:        str(outputDisabledLabel),
+		outputChoices: availableOutputNames(),
+		ipChoices:     ips,
+		level:         ui.NewSignal(0.4),
+		addr:          str(addr),
+		link:          str("Host nonaktif"),
+		line:          str("Gunakan alamat lengkap dengan sidik jari TLS."),
+		lineKind:      str("info"),
+		request:       str("Belum ada permintaan"),
+		remote:        str(""),
+		mode:          str("AUDIO LOKAL"),
+		delay:         ui.NewSignal(0.0),
+	}
 }
+
+func (a *app) setLine(kind, msg string) {
+	a.lineKind.Set(kind)
+	a.line.Set(msg)
+}
+
 func (a *app) endLive() {
 	if a.end != nil {
 		a.end()
@@ -48,6 +96,7 @@ func (a *app) endLive() {
 		a.done = nil
 	}
 }
+
 func (a *app) disconnect() {
 	a.endLive()
 	if a.h != nil {
@@ -61,65 +110,81 @@ func (a *app) disconnect() {
 		a.r.Close()
 		a.r = nil
 	}
+	a.hosting.Set(false)
+	a.receiving.Set(false)
+	a.hasPending.Set(false)
+	a.peerCount.Set(0)
+	a.role.Set("local")
 	a.mode.Set("AUDIO LOKAL")
 	a.visible.Set(false)
 	a.link.Set("Host nonaktif")
 	a.request.Set("Belum ada permintaan")
 	a.pending = lan.Peer{}
-	a.line.Set("Koneksi ditutup")
+	a.setLine("info", "Koneksi ditutup")
 }
+
 func (a *app) startHost() {
 	if a.h != nil || a.r != nil {
-		a.line.Set("Putuskan koneksi lama terlebih dahulu.")
+		a.setLine("warning", "Putuskan koneksi lama terlebih dahulu.")
 		return
 	}
 	h, e := lan.Listen(a.addr.Peek())
 	if e != nil {
-		a.line.Set("Gagal membuka host. Periksa IP dan port 4318.")
+		a.setLine("error", "Gagal membuka host. Periksa IP dan port 4318.")
 		return
 	}
 	a.h = h
+	a.hosting.Set(true)
+	a.role.Set("host")
+	a.peerCount.Set(0)
+	a.mode.Set("HOST / 0 SPEAKER")
 	a.link.Set(h.URL + "#" + h.Pin)
-	a.line.Set("Buka tautan di ponsel. Cocokkan kode sebelum menerima.")
 	if a.addr.Peek() == "127.0.0.1" {
-		a.line.Set("USB via adb reverse tcp:4318 tcp:4318")
+		a.setLine("info", "USB via adb reverse tcp:4318 tcp:4318")
+	} else {
+		a.setLine("success", "Host aktif. Buka tautan di ponsel lalu cocokkan kode sebelum menerima.")
 	}
 	if a.playing {
 		a.h.File(a.song.PCM, int(a.song.Rate), int(a.song.Channels), time.Now(), a.song.Player.Position())
 	}
 }
+
 func (a *app) connect() {
 	if a.h != nil || a.r != nil {
-		a.line.Set("Putuskan koneksi lama terlebih dahulu.")
+		a.setLine("warning", "Putuskan koneksi lama terlebih dahulu.")
 		return
 	}
 	r, e := lan.Join(a.remote.Peek())
 	if e != nil {
-		a.line.Set(e.Error())
+		a.setLine("error", e.Error())
 		return
 	}
 	a.stop()
 	a.r = r
+	a.receiving.Set(true)
+	a.role.Set("receiver")
 	r.Volume(int(a.volume.Peek() * 100))
 	r.Delay(int(a.delay.Peek()))
 	r.Channel(a.channel.Peek())
-	a.line.Set("Menghubungkan…")
+	a.setLine("info", "Menghubungkan…")
 	a.mode.Set("SPEAKER LAN")
 }
+
 func (a *app) live() { a.broadcast(false) }
+
 func (a *app) broadcast(syncPC bool) {
 	if a.h == nil {
-		a.line.Set("Mulai host terlebih dahulu.")
+		a.setLine("warning", "Mulai host terlebih dahulu.")
 		return
 	}
 	if a.end != nil {
 		a.endLive()
-		a.line.Set("Audio sistem dihentikan")
+		a.setLine("info", "Audio sistem dihentikan")
 		return
 	}
 	_, count := a.h.Peers()
 	if count == 0 {
-		a.line.Set("Izinkan satu speaker terlebih dahulu.")
+		a.setLine("warning", "Izinkan satu speaker terlebih dahulu.")
 		return
 	}
 	a.stop()
@@ -131,9 +196,9 @@ func (a *app) broadcast(syncPC bool) {
 	end, done, e := a.h.StartCapture(local)
 	if e != nil {
 		if syncPC {
-			a.line.Set("Periksa CABLE Input dan speaker default Windows.")
+			a.setLine("error", "Periksa CABLE Input dan speaker default Windows.")
 		} else {
-			a.line.Set("Loopback tidak tersedia. Periksa speaker Windows.")
+			a.setLine("error", "Loopback tidak tersedia. Periksa speaker Windows.")
 		}
 		return
 	}
@@ -142,36 +207,46 @@ func (a *app) broadcast(syncPC bool) {
 	a.end = end
 	a.done = done
 	if syncPC {
-		a.line.Set("Sinkron aktif · Arahkan aplikasi sumber ke CABLE Input.")
+		a.setLine("success", "Sinkron aktif · Arahkan aplikasi sumber ke CABLE Input.")
 	} else {
-		a.line.Set("Menyiarkan keluaran Windows · Mode cepat")
+		a.setLine("success", "Menyiarkan keluaran Windows · Mode cepat")
 	}
 }
+
 func (a *app) tick() {
 	if a.mirror != nil {
 		select {
 		case e := <-a.mirror.Result():
 			a.mirror = nil
 			if e != nil {
-				a.status.Set("Keluaran tambahan terputus")
+				a.setStatus("error", "Keluaran tambahan terputus.")
 			}
 		default:
 		}
 	}
 	if a.r != nil {
-		a.line.Set(a.r.Status())
+		a.receiving.Set(true)
+		a.role.Set("receiver")
+		a.setLine("info", a.r.Status())
 		if a.r.Ended() {
 			a.r = nil
+			a.receiving.Set(false)
+			a.role.Set("local")
 			a.mode.Set("AUDIO LOKAL")
 		}
 	}
 	if a.h != nil {
+		a.hosting.Set(true)
+		a.role.Set("host")
 		a.visible.Set(a.h.Visible())
 		pending, n := a.h.Peers()
 		a.pending = pending
+		a.peerCount.Set(n)
 		if pending.Code != "" {
+			a.hasPending.Set(true)
 			a.request.Set(pending.IP + "  ·  " + pending.Code)
 		} else {
+			a.hasPending.Set(false)
 			a.request.Set("Belum ada permintaan")
 		}
 		mode := "HOST"
@@ -183,33 +258,34 @@ func (a *app) tick() {
 			if a.monitor != nil {
 				mode = "SINKRON"
 				if a.h.HasSignal() {
-					a.line.Set("Sinyal masuk · PC dan HP memakai jadwal yang sama.")
+					a.setLine("success", "Sinyal masuk · PC dan HP memakai jadwal yang sama.")
 				} else {
-					a.line.Set("Mixer Windows → aplikasi sumber → CABLE Input")
+					a.setLine("warning", "Mixer Windows → aplikasi sumber → CABLE Input")
 				}
 			}
 			select {
 			case <-a.done:
 				a.endLive()
-				a.line.Set("Audio sistem terhenti")
+				a.setLine("warning", "Audio sistem terhenti")
 			default:
 			}
 			if n == 0 && a.monitor == nil {
 				a.endLive()
-				a.line.Set("Siaran berhenti karena semua speaker putus.")
+				a.setLine("warning", "Siaran berhenti karena semua speaker putus.")
 			}
 		}
-		a.mode.Set(fmt.Sprintf("%s   /   %d SPEAKER", mode, n))
+		a.mode.Set(fmt.Sprintf("%s / %d SPEAKER", mode, n))
 	}
 	if a.playing {
 		a.update()
 	}
 }
+
 func (a *app) schedule() {
 	p := a.song.Player
 	a.start = time.Now().Add(lan.Lead)
 	a.h.File(a.song.PCM, int(a.song.Rate), int(a.song.Channels), a.start, p.Position())
-	a.status.Set("Menyiapkan speaker…")
+	a.setStatus("info", "Menyiapkan speaker…")
 	scheduled := a.start
 	time.AfterFunc(time.Until(scheduled), func() {
 		mygo.RunOnMain(func() {
@@ -219,181 +295,36 @@ func (a *app) schedule() {
 		})
 	})
 }
-func (a *app) panel() {
-	accent := s.Hex("#53D9B0")
-	normal := s.Of(s.Background(s.Hex("#2C414B")), s.TextColor(s.Hex("#F5FFFC")), s.Radius(8), s.Height(35), s.Hover(s.Background(s.Hex("#385765"))), s.Pressed(s.Background(s.Hex("#25404D"))))
-	label := func(v *ui.Signal[string]) {
-		ui.Text(func() string { return v.Get() }).Style(s.TextColor(accent), s.FontSize(13))
-	}
-	row := func(f func()) { ui.Row().Style(s.Gap(9), s.Align(s.Center)).Children(f) }
-	button := func(name string, fn func()) { ui.Button(name).Style(normal).OnClick(fn) }
-	ui.Column().Style(s.Width(s.Fill), s.Padding(16), s.Gap(9), s.Background(s.Hex("#1A2830")), s.Radius(14)).Children(func() {
-		label(a.link)
-		row(func() {
-			button("Ganti IP", func() {
-				if a.h != nil {
-					return
-				}
-				ips := append(lan.Addresses(), "127.0.0.1")
-				if len(ips) == 0 {
-					a.line.Set("Tidak ada IP LAN privat")
-					return
-				}
-				idx := 0
-				for i, v := range ips {
-					if v == a.addr.Peek() {
-						idx = (i + 1) % len(ips)
-					}
-				}
-				a.addr.Set(ips[idx])
-			})
-			label(a.addr)
-			button("Mulai host", a.startHost)
-			button("Putuskan", a.disconnect)
-		})
-		row(func() {
-			label(a.request)
-			button("Izinkan", func() {
-				if a.h != nil {
-					a.h.Decide(a.pending.Code, true)
-					a.tick()
-				}
-			})
-			button("Tolak", func() {
-				if a.h != nil {
-					a.h.Decide(a.pending.Code, false)
-					a.tick()
-				}
-			})
-		})
-		row(func() {
-			ui.Show(func() bool { return a.liveOn.Get() }, func() { button("Hentikan siaran", a.live) }, func() { button("Siarkan sistem", a.live); button("Sinkron PC + HP", func() { a.broadcast(true) }) })
-			button("Mixer Windows", func() {
-				if e := exec.Command("explorer.exe", "ms-settings:apps-volume").Start(); e != nil {
-					a.line.Set("Buka pengaturan suara Windows")
-				}
-			})
-		})
-		row(func() {
-			button("Speaker WAV +", a.cycleOutput)
-			label(a.device)
-			ui.Slider(a.level, 0, 1).Style(s.Width(100))
-		})
-		row(func() {
-			ui.Show(a.visible, func() {
-				button("Sembunyikan", func() {
-					if a.h != nil {
-						a.h.Hide()
-						a.visible.Set(false)
-					}
-				})
-			}, func() {
-				button("Tampilkan 60 dtk", func() {
-					if a.h == nil {
-						a.line.Set("Tekan Mulai host dahulu")
-						return
-					}
-					if e := a.h.Show(); e != nil {
-						a.line.Set("Discovery gagal. Periksa IP LAN dan UDP.")
-						return
-					}
-					a.visible.Set(true)
-					a.line.Set("Di HP, tekan Cari host dan cocokkan sidik jari.")
-				})
-			})
-			button("Cari host DNS", func() {
-				old := a.remote.Peek()
-				a.line.Set("Mencari host LAN...")
-				go func() {
-					ip := lan.Discover()
-					mygo.RunOnMain(func() {
-						if a.r != nil || a.h != nil || old != a.remote.Peek() {
-							return
-						}
-						if ip == "" {
-							a.line.Set("Tidak ditemukan. Masukkan alamat lengkap.")
-							return
-						}
-						a.remote.Set(ip + "#")
-						a.line.Set("Tambahkan sidik jari TLS dari host")
-					})
-				}()
-			})
-		})
-		row(func() {
-			ui.TextInput(a.remote).Label("IP host").Placeholder("IP#sidik-jari").Style(s.Width(235), s.TextColor(s.Hex("#102C26")), s.Background(s.Hex("#EEF6F7")))
-			button("Gabung", a.connect)
-			button("Kanal", func() {
-				v := (a.channel.Peek() + 1) % 4
-				a.channel.Set(v)
-				if a.r != nil {
-					a.r.Channel(v)
-				}
-			})
-			ui.Text(func() string { return lan.Channels[a.channel.Get()] })
-		})
-		row(func() {
-			ui.Text("Otomatis + trim")
-			ui.Slider(a.delay, -10, 350).Style(s.Width(185))
-			ui.Text(func() string { return fmt.Sprintf("%+d ms", int(a.delay.Get())) })
-		})
-		row(func() {
-			ui.Text("Volume")
-			ui.Slider(a.volume, 0, 1).Style(s.Width(230))
-			ui.Text(func() string { return fmt.Sprintf("%.0f%%", a.volume.Get()*100) })
-		})
-		label(a.line)
-		ui.Text("LAN tepercaya saja · TLS 1.3").Style(s.FontSize(12))
-	})
-	ui.Watch(func() float64 { return a.level.Get() }, func(v, _ float64) {
-		if a.mirror != nil {
-			a.mirror.Volume(int(v * 100))
-		}
-	})
-	ui.Watch(func() float64 { return a.delay.Get() }, func(v, _ float64) {
-		if a.r != nil {
-			a.r.Delay(int(v))
-		}
-	})
-}
 
-func (a *app) cycleOutput() {
-	devices := audio.Outputs()
-	idx := 0
-	if a.extra != nil {
-		for i, d := range devices {
-			if *a.extra == d {
-				idx = i + 1
-				break
-			}
-		}
-	}
+func (a *app) applyOutputByName(name string) {
 	a.stopMirror()
 	a.extra = nil
-	a.device.Set("Nonaktif")
-	if len(devices) == 0 {
-		a.line.Set("Tidak ada speaker Windows")
+	if name == "" || name == outputDisabledLabel {
+		a.device.Set(outputDisabledLabel)
 		return
 	}
-	if idx >= len(devices) {
-		return
+	for _, d := range audio.Outputs() {
+		if d.Name == name {
+			chosen := d
+			a.extra = &chosen
+			a.device.Set(d.Name)
+			if a.playing && a.start.IsZero() {
+				a.startMirror(a.song.Player.Position())
+			}
+			return
+		}
 	}
-	a.extra = &devices[idx]
-	label := []rune(a.extra.Name)
-	if len(label) > 22 {
-		label = append(label[:21], '.')
-	}
-	a.device.Set(fmt.Sprintf("%d - %s", idx+1, string(label)))
-	if a.playing && a.start.IsZero() {
-		a.startMirror(a.song.Player.Position())
-	}
+	a.device.Set(outputDisabledLabel)
+	a.setStatus("warning", "Perangkat keluaran tidak ditemukan lagi.")
 }
+
 func (a *app) stopMirror() {
 	if a.mirror != nil {
 		a.mirror.Stop()
 		a.mirror = nil
 	}
 }
+
 func (a *app) startMirror(offset time.Duration) {
 	a.stopMirror()
 	if a.extra == nil {
@@ -401,9 +332,204 @@ func (a *app) startMirror(offset time.Duration) {
 	}
 	m, e := a.song.MirrorTo(*a.extra, offset, int(a.level.Peek()*100))
 	if e != nil {
-		a.status.Set("Keluaran tambahan gagal. Periksa menu LAN.")
-		a.line.Set(e.Error())
+		a.setStatus("error", "Keluaran tambahan gagal. Periksa Pengaturan.")
+		a.setLine("error", e.Error())
 		return
 	}
 	a.mirror = m
+}
+
+func (a *app) copyLink() {
+	if !a.hosting.Peek() {
+		return
+	}
+	mygo.Clipboard.WriteText(a.link.Peek())
+	a.copied.Set(true)
+	a.setLine("success", "Tautan host disalin ke clipboard.")
+	time.AfterFunc(2*time.Second, func() {
+		mygo.RunOnMain(func() { a.copied.Set(false) })
+	})
+}
+
+func (a *app) hostPage() {
+	pageHeader(iconRadio, "Host LAN", "Bagikan audio dari komputer ini ke ponsel atau PC lain di jaringan lokal.", nil)
+	infoBar(a.lineKind, a.line)
+
+	// Server & Shareable Address
+	card(func() {
+		sectionLabel("SERVER HOST (TLS 1.3)")
+		settingsRow("Alamat adaptor LAN", "Pilih IP privat lokal atau 127.0.0.1 untuk USB ADB.", func() {
+			ui.Select(a.addr, func() []string { return a.ipChoices }).Label("Alamat IP").Disabled(a.hosting).Style(s.MinWidth(168))
+			ui.Button("Mulai host").Style(primaryBtnStyle()).Disabled(func() bool { return a.hosting.Get() || a.receiving.Get() }).OnClick(a.startHost)
+			ui.Button("Putuskan").Style(dangerBtnStyle()).Disabled(func() bool { return !a.hosting.Get() && !a.receiving.Get() }).OnClick(a.disconnect)
+		})
+		ui.Show(a.hosting, func() {
+			dividerLine()
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10), s.PaddingX(12), s.PaddingY(9), s.Radius(6), s.Background(colorCardSubtle), s.BorderWidth(1), s.BorderColor(colorDivider)).Children(func() {
+				ui.Text(func() string { return a.link.Get() }).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(colorAccent), s.Grow(1), s.Shrink(1))
+				ui.Button(func() string {
+					if a.copied.Get() {
+						return "Disalin"
+					}
+					return "Salin"
+				}).Style(secondaryBtnStyle(), s.Height(30)).OnClick(a.copyLink)
+			})
+			dividerLine()
+			settingsRow("Discovery Android (UDP 4319)", "Tampilkan host selama 60 detik agar HP dapat menemukan alamat otomatis.", func() {
+				ui.Show(a.visible, func() {
+					ui.Button("Sembunyikan").Style(secondaryBtnStyle()).OnClick(func() {
+						if a.h != nil {
+							a.h.Hide()
+							a.visible.Set(false)
+						}
+					})
+				}, func() {
+					ui.Button("Tampilkan 60 dtk").Style(secondaryBtnStyle()).OnClick(func() {
+						if a.h == nil {
+							a.setLine("warning", "Tekan Mulai host dahulu")
+							return
+						}
+						if e := a.h.Show(); e != nil {
+							a.setLine("error", "Discovery gagal. Periksa IP LAN dan UDP.")
+							return
+						}
+						a.visible.Set(true)
+						a.setLine("success", "Di HP, tekan Cari host dan cocokkan sidik jari.")
+					})
+				})
+			})
+		})
+	})
+
+	// Pending Pairing Request (prominent only when active)
+	ui.Show(a.hasPending, func() {
+		accentCard(func() {
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12)).Children(func() {
+				ui.Column().Style(s.Gap(2), s.Grow(1), s.Shrink(1)).Children(func() {
+					ui.Text("Permintaan bergabung baru").Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colorAccent))
+					ui.Text(func() string { return a.request.Get() }).Style(s.FontSize(13), s.FontFeatures("tnum"), s.TextColor(colorText))
+				})
+				ui.Row().Style(s.Gap(8)).Children(func() {
+					ui.Button("Izinkan").Style(primaryBtnStyle()).OnClick(func() {
+						if a.h != nil {
+							a.h.Decide(a.pending.Code, true)
+							a.tick()
+						}
+					})
+					ui.Button("Tolak").Style(dangerBtnStyle()).OnClick(func() {
+						if a.h != nil {
+							a.h.Decide(a.pending.Code, false)
+							a.tick()
+						}
+					})
+				})
+			})
+		})
+	}, func() {
+		card(func() {
+			settingsRow("Permintaan pairing", "Belum ada permintaan speaker yang menunggu persetujuan.", func() {
+				ui.Badge(func() string { return fmt.Sprintf("%d aktif", a.peerCount.Get()) })
+			})
+		})
+	})
+
+	// System Audio Capture
+	card(func() {
+		sectionLabel("SIARAN AUDIO SISTEM")
+		settingsRow("Audio Windows", "Siarkan YouTube, game, atau aplikasi lain ke speaker terhubung.", func() {
+			ui.Show(a.liveOn, func() {
+				ui.Button("Hentikan siaran").Style(dangerBtnStyle()).OnClick(a.live)
+			}, func() {
+				ui.Button("Siarkan sistem").Style(secondaryBtnStyle()).Disabled(func() bool { return !a.hosting.Get() }).OnClick(a.live)
+				ui.Button("Sinkron PC + HP").Style(secondaryBtnStyle()).Disabled(func() bool { return !a.hosting.Get() }).OnClick(func() { a.broadcast(true) })
+			})
+			ui.Button("Mixer Windows").Style(secondaryBtnStyle()).OnClick(func() {
+				if e := exec.Command("explorer.exe", "ms-settings:apps-volume").Start(); e != nil {
+					a.setLine("error", "Buka pengaturan suara Windows secara manual.")
+				}
+			})
+		})
+	})
+}
+
+func (a *app) receiverPage() {
+	pageHeader(iconModeSpeaker, "Speaker LAN", "Jadikan komputer ini speaker penerima dari host Soryvu lain.", nil)
+	infoBar(a.lineKind, a.line)
+
+	card(func() {
+		sectionLabel("SAMBUNG KE HOST")
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.TextInput(a.remote).Label("IP host").Placeholder("IP#sidik-jari (mis. 192.168.1.10#a1b2c3...)").Style(inputStyle(), s.Grow(1), s.Shrink(1))
+			ui.Button("Cari host DNS").Style(secondaryBtnStyle()).Disabled(func() bool { return a.hosting.Get() || a.receiving.Get() }).OnClick(func() {
+				old := a.remote.Peek()
+				a.setLine("info", "Mencari host LAN…")
+				go func() {
+					ip := lan.Discover()
+					mygo.RunOnMain(func() {
+						if a.r != nil || a.h != nil || old != a.remote.Peek() {
+							return
+						}
+						if ip == "" {
+							a.setLine("warning", "Tidak ditemukan. Masukkan alamat lengkap beserta sidik jari.")
+							return
+						}
+						a.remote.Set(ip + "#")
+						a.setLine("success", "Host ditemukan. Tambahkan sidik jari TLS dari layar host.")
+					})
+				}()
+			})
+			ui.Button("Gabung").Style(primaryBtnStyle()).Disabled(func() bool { return a.hosting.Get() || a.receiving.Get() }).OnClick(a.connect)
+			ui.Show(a.receiving, func() {
+				ui.Button("Putuskan").Style(dangerBtnStyle()).OnClick(a.disconnect)
+			})
+		})
+	})
+
+	card(func() {
+		sectionLabel("KELUARAN & SINKRONISASI")
+		settingsRow("Kanal speaker", "Pilih Stereo atau pisahkan Kiri / Kanan untuk dua perangkat.", func() {
+			ui.Segmented(a.channel, lan.Channels[:]...).Label("Kanal")
+		})
+		dividerLine()
+		sliderRow("Otomatis + trim", a.delay, -10, 350, func() string { return fmt.Sprintf("%+d ms", int(a.delay.Get())) })
+		sliderRow("Volume penerima", a.volume, 0, 1, func() string { return fmt.Sprintf("%.0f%%", a.volume.Get()*100) })
+	})
+}
+
+func (a *app) settingsPage() {
+	pageHeader(iconGear, "Pengaturan", "Konfigurasi keluaran tambahan, pembaruan aplikasi, dan keamanan.", nil)
+
+	card(func() {
+		sectionLabel("SPEAKER WAV TAMBAHAN")
+		settingsRow("Perangkat keluaran kedua", "Salin pemutaran WAV lokal ke speaker tambahan selain output utama.", func() {
+			ui.Select(a.device, func() []string { return a.outputChoices }).Label("Speaker WAV tambahan").Style(s.MinWidth(220))
+			ui.Watch(func() string { return a.device.Get() }, func(v, prev string) {
+				if v != prev {
+					a.applyOutputByName(v)
+				}
+			})
+			ui.Button("Muat ulang").Style(secondaryBtnStyle()).OnClick(func() {
+				a.outputChoices = availableOutputNames()
+			})
+		})
+		dividerLine()
+		sliderRow("Volume salinan", a.level, 0, 1, func() string { return fmt.Sprintf("%.0f%%", a.level.Get()*100) })
+	})
+
+	card(func() {
+		sectionLabel("PEMBARUAN APLIKASI")
+		settingsRow("Soryvu v"+update.Version, "Periksa rilis resmi bertanda tangan Ed25519 di GitHub Releases.", func() {
+			ui.Button(a.updates.Label).Style(secondaryBtnStyle(), s.MinWidth(180)).OnClick(a.updates.Check)
+		})
+		dividerLine()
+		a.updates.Controls()
+	})
+
+	card(func() {
+		sectionLabel("KEAMANAN JARINGAN")
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+			ui.Icon(iconShield).Style(s.Width(16), s.Height(16), s.TextColor(colorAccent))
+			ui.Text("TLS 1.3 wajib pada seluruh koneksi LAN · Sidik jari SHA-256 diverifikasi · Gunakan hanya di jaringan tepercaya.").Style(s.FontSize(12), s.TextColor(colorTextMuted), s.Grow(1), s.Shrink(1))
+		})
+	})
 }

@@ -78,7 +78,7 @@ func (u *Controller) save() {
 	}
 }
 func (u *Controller) Controls() {
-	ui.Checkbox(u.auto, "Cek update otomatis")
+	ui.Switch(u.auto, "Cek update otomatis")
 	ui.Watch(func() bool { return u.auto.Get() }, func(v, _ bool) {
 		if v == !u.prefs.Disabled {
 			return

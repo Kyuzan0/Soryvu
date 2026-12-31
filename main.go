@@ -2,47 +2,61 @@ package main
 
 import (
 	"fmt"
+	"log"
+	"math"
+	"path/filepath"
+	"time"
+
 	"github.com/egoist/mygo"
 	output "github.com/egoist/mygo/audio"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"log"
-	"math"
-
-	"path/filepath"
-	"soryvu/assets"
 	"soryvu/internal/audio"
 	"soryvu/internal/update"
-	"time"
-)
-
-var (
-	iconModeLAN     = assets.Icon("lan")
-	iconModeSpeaker = assets.Icon("speaker")
-	iconWave        = assets.Icon("waveform")
-	iconVolume      = assets.Icon("volume")
 )
 
 type app struct {
 	updates *update.Controller
 	*network
-	tray                 *mygo.Tray
-	trayKey              string
-	outputError          func() error
-	song                 *audio.Song
-	title, status, clock *ui.Signal[string]
-	volume, progress     *ui.Signal[float64]
-	playing              bool
-	generation           int
+	tray                      *mygo.Tray
+	trayKey                   string
+	outputError               func() error
+	song                      *audio.Song
+	page, role, statusKind    *ui.Signal[string]
+	navAudioOpen, navSysOpen  *ui.Signal[bool]
+	title, status, clock      *ui.Signal[string]
+	volume, progress          *ui.Signal[float64]
+	playing                   bool
+	generation                int
 }
 
 func newApp() *app {
-	return &app{updates: update.New(), network: networkUI(), outputError: output.Err, title: ui.NewSignal("Pilih rekaman WAV"), status: ui.NewSignal("PCM 16-bit   /   Mono atau stereo   /   Maks. 128 MiB"), clock: ui.NewSignal("00:00   /   00:00"), volume: ui.NewSignal(0.5), progress: ui.NewSignal(-1.0)}
+	return &app{
+		updates:      update.New(),
+		network:      networkUI(),
+		outputError:  output.Err,
+		page:         ui.NewSignal("player"),
+		role:         ui.NewSignal("local"),
+		statusKind:   ui.NewSignal("info"),
+		navAudioOpen: ui.NewSignal(true),
+		navSysOpen:   ui.NewSignal(true),
+		title:        ui.NewSignal("Pilih rekaman WAV"),
+		status:       ui.NewSignal("PCM 16-bit · Mono atau stereo · Maks. 128 MiB"),
+		clock:        ui.NewSignal("00:00 / 00:00"),
+		volume:       ui.NewSignal(0.5),
+		progress:     ui.NewSignal(-1.0),
+	}
 }
+
+func (a *app) setStatus(kind, msg string) {
+	a.statusKind.Set(kind)
+	a.status.Set(msg)
+}
+
 func (a *app) load(path, label string) {
 	a.generation++
 	g := a.generation
-	a.status.Set("Membaca audio…")
+	a.setStatus("info", "Membaca audio…")
 	go func() {
 		song, e := audio.Open(path)
 		mygo.RunOnMain(func() {
@@ -56,9 +70,10 @@ func (a *app) load(path, label string) {
 		})
 	}()
 }
+
 func (a *app) accept(song *audio.Song, label string, e error) {
 	if e != nil {
-		a.status.Set("WAV tidak dapat dibaca. Pilih PCM 16-bit hingga 128 MiB.")
+		a.setStatus("error", "WAV tidak dapat dibaca. Pilih PCM 16-bit hingga 128 MiB.")
 		return
 	}
 	a.stop()
@@ -68,21 +83,22 @@ func (a *app) accept(song *audio.Song, label string, e error) {
 	a.song = song
 	a.playing = false
 	song.Player.SetVolume(a.volume.Peek())
-	if r := []rune(label); len(r) > 31 {
-		label = string(r[:28]) + "…"
+	if r := []rune(label); len(r) > 36 {
+		label = string(r[:33]) + "…"
 	}
 	a.title.Set(label)
 	a.progress.Set(-1)
 	a.update()
-	a.status.Set(fmt.Sprintf("Siap   /   %d Hz   /   %d kanal", song.Rate, song.Channels))
+	a.setStatus("success", fmt.Sprintf("Siap · %d Hz · %d kanal", song.Rate, song.Channels))
 }
+
 func (a *app) toggle() {
 	if a.r != nil || a.end != nil {
-		a.status.Set("Hentikan koneksi speaker atau audio sistem di menu LAN.")
+		a.setStatus("warning", "Hentikan koneksi speaker atau audio sistem di menu LAN terlebih dahulu.")
 		return
 	}
 	if a.song == nil {
-		a.status.Set("Pilih WAV atau buka audio uji terlebih dahulu.")
+		a.setStatus("warning", "Pilih WAV atau buka audio uji terlebih dahulu.")
 		return
 	}
 	p := a.song.Player
@@ -93,7 +109,7 @@ func (a *app) toggle() {
 		if a.h != nil {
 			a.h.Idle()
 		}
-		a.status.Set("Dijeda")
+		a.setStatus("info", "Dijeda")
 	} else if a.h != nil {
 		if p.Position() >= p.Duration() {
 			p.Stop()
@@ -105,7 +121,7 @@ func (a *app) toggle() {
 			offset = 0
 		}
 		p.Play()
-		a.status.Set("Memutar")
+		a.setStatus("success", "Memutar")
 		a.startMirror(offset)
 	}
 	a.playing = !a.playing
@@ -113,6 +129,7 @@ func (a *app) toggle() {
 		a.update()
 	}
 }
+
 func (a *app) stop() {
 	a.stopMirror()
 	a.start = time.Time{}
@@ -124,19 +141,21 @@ func (a *app) stop() {
 	}
 	a.song.Player.Stop()
 	a.playing = false
-	a.status.Set("Berhenti")
+	a.setStatus("info", "Berhenti")
 	a.update()
 }
+
 func stamp(t time.Duration) string {
 	return fmt.Sprintf("%02d:%02d", int(t.Seconds())/60, int(t.Seconds())%60)
 }
+
 func (a *app) update() {
 	if a.song == nil {
 		return
 	}
 	p := a.song.Player
 	pos, d := p.Position(), p.Duration()
-	a.clock.Set(stamp(pos) + "   /   " + stamp(d))
+	a.clock.Set(stamp(pos) + " / " + stamp(d))
 	if d > 0 {
 		a.progress.Set(float64(pos) / float64(d))
 	}
@@ -156,7 +175,7 @@ func (a *app) update() {
 			offset = 0
 		}
 		p.Play()
-		a.status.Set("Memutar")
+		a.setStatus("success", "Memutar")
 		a.startMirror(offset)
 		return
 	}
@@ -165,7 +184,7 @@ func (a *app) update() {
 	}
 	if p.Err() != nil {
 		a.stop()
-		a.status.Set("Gagal memutar. Pilih WAV lain.")
+		a.setStatus("error", "Gagal memutar. Pilih WAV lain.")
 		return
 	}
 	if a.outputError() != nil {
@@ -175,7 +194,7 @@ func (a *app) update() {
 		p.Pause()
 		a.stopMirror()
 		a.playing = false
-		a.status.Set("Keluaran tidak tersedia. Periksa speaker Windows.")
+		a.setStatus("error", "Keluaran tidak tersedia. Periksa speaker Windows.")
 		return
 	}
 	if !p.Playing() {
@@ -183,104 +202,238 @@ func (a *app) update() {
 			a.h.Idle()
 		}
 		a.playing = false
-		a.status.Set("Selesai")
+		a.setStatus("info", "Selesai")
 		a.progress.Set(1)
 		return
 	}
 }
+
 func (a *app) demo() {
 	a.generation++
 	song, e := audio.Calibration()
 	a.accept(song, "Pulsa uji · 12 detik", e)
 }
+
+func (a *app) modeBadge() {
+	ui.Row().Style(
+		s.Gap(6),
+		s.Align(s.Center),
+		s.PaddingX(10),
+		s.PaddingY(5),
+		s.Radius(14),
+		s.Background(colorAccentTint),
+		s.BorderWidth(1),
+		s.BorderColor(colorAccentLine),
+	).Children(func() {
+		ui.DynamicOn(func() string { return a.role.Get() }, func(role string) {
+			ic := iconModeSpeaker
+			if role != "local" {
+				ic = iconModeLAN
+			}
+			ui.Icon(ic).Style(s.Width(13), s.Height(13), s.TextColor(colorAccent))
+		})
+		ui.Text(func() string { return a.mode.Get() }).Style(s.TextColor(colorAccent), s.FontSize(11), s.FontWeight(s.Semibold))
+	})
+}
+
+func (a *app) titleBar() {
+	ctx := ui.Current()
+	tb := ctx.TitleBar().Get()
+	rightPad := float32(16)
+	if tb.Right > 0 {
+		rightPad = tb.Right + 12
+	}
+	h := tb.Height
+	if h < 38 {
+		h = 38
+	}
+	ui.Row().DragWindow().Style(
+		s.Width(s.Fill),
+		s.Height(h),
+		s.PaddingLeft(16),
+		s.PaddingRight(rightPad),
+		s.Align(s.Center),
+		s.Gap(10),
+		s.BorderWidth(0, 0, 1, 0),
+		s.BorderColor(colorDivider),
+	).Children(func() {
+		ui.Icon(iconWave).Style(s.Width(16), s.Height(16), s.TextColor(colorAccent))
+		ui.Text("Soryvu").Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colorText))
+		ui.Spacer()
+		a.modeBadge()
+	})
+}
+
+func (a *app) playerPage() {
+	pageHeader(iconWave, "Pemutar", "Putar berkas WAV lokal atau kirim langsung ke seluruh speaker LAN.", nil)
+	infoBar(a.statusKind, a.status)
+	card(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12)).Children(func() {
+			ui.Column().Style(s.Gap(2), s.Grow(1), s.Shrink(1)).Children(func() {
+				ui.Text(func() string { return a.title.Get() }).Style(s.FontSize(18), s.FontWeight(s.Semibold), s.TextColor(colorText))
+				ui.Text("PCM 16-bit · Stereo / Mono").Style(s.FontSize(12), s.TextColor(colorTextMuted))
+			})
+			ui.Text(func() string { return a.clock.Get() }).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colorAccent), s.FontFeatures("tnum"))
+		})
+		wave := ui.Box().Style(
+			s.Width(s.Fill),
+			s.Height(104),
+			s.Padding(12),
+			s.Radius(6),
+			s.Background(colorCardSubtle),
+			s.BorderWidth(1),
+			s.BorderColor(colorDivider),
+		).Draw(func(p *ui.Painter, b ui.Rect) {
+			padX := float32(12)
+			padY := float32(12)
+			innerW := b.W - padX*2
+			innerH := b.H - padY*2
+			if innerW <= 0 || innerH <= 0 {
+				return
+			}
+			step := innerW / 96
+			for i := 0; i < 96; i++ {
+				h := float32(3)
+				if a.song != nil {
+					h += float32(math.Sqrt(float64(a.song.Peaks[i]))) * (innerH - 3)
+				}
+				c := s.Hex("#3F5A66")
+				if float64(i) < a.progress.Peek()*96 {
+					c = colorAccent
+				}
+				p.Fill(ui.Rect{X: b.X + padX + float32(i)*step, Y: b.Y + padY + (innerH-h)/2, W: step * .62, H: h}, c, 2)
+			}
+		})
+		ui.Watch(func() float64 { return a.progress.Get() }, func(_, _ float64) { wave.Repaint() })
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+			ui.Button("Putar / Jeda").Style(primaryBtnStyle(), s.MinWidth(138)).OnClick(a.toggle)
+			ui.Button("Berhenti").Style(secondaryBtnStyle()).OnClick(a.stop)
+			ui.Spacer()
+			ui.Button("Pilih WAV").Style(secondaryBtnStyle()).OnClick(func() {
+				paths, e := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Pilih WAV", Filters: []mygo.FileFilter{{Name: "WAV", Extensions: []string{"wav"}}}})
+				if e != nil {
+					a.setStatus("error", "Gagal membuka dialog pemilihan berkas.")
+					return
+				}
+				if len(paths) > 0 {
+					a.load(paths[0], filepath.Base(paths[0]))
+				}
+			})
+			ui.Button("Audio uji").Style(secondaryBtnStyle()).OnClick(a.demo)
+		})
+	})
+	card(func() {
+		sectionLabel("KELUARAN UTAMA")
+		sliderRow("Volume pemutar", a.volume, 0, 1, func() string { return fmt.Sprintf("%.0f%%", a.volume.Get()*100) })
+	})
+}
+
 func (a *app) view() {
-	accent := s.Hex("#53D9B0")
-	secondary := s.Of(s.Background(s.Hex("#2C414B")), s.BorderColor(s.Hex("#415963")), s.TextColor(s.Hex("#F5FFFC")), s.Radius(9), s.Height(40), s.Width(122), s.Hover(s.Background(s.Hex("#385765"))), s.Pressed(s.Background(s.Hex("#25404D"))))
-	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Padding(30), s.Gap(18), s.Background(s.Hex("#10181E")), s.TextColor(s.Hex("#E7F5F2"))).Children(func() {
-		ui.Row().Style(s.Gap(24), s.Align(s.Center)).Children(func() {
-			ui.Button(a.updates.Label).Style(secondary, s.Width(222)).OnClick(a.updates.Check)
-			ui.Button("Pemutar / LAN").Style(secondary).OnClick(func() { a.tab.Set(!a.tab.Peek()) })
-			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-				ui.Icon(func() *ui.SVG {
-					if a.h != nil || a.r != nil {
-						return iconModeLAN
-					}
-					return iconModeSpeaker
-				}).Style(s.Width(16), s.Height(16), s.TextColor(accent))
-				ui.Text(func() string { return a.mode.Get() }).Style(s.TextColor(accent), s.FontSize(12))
-			})
-		})
-		a.updates.Controls()
-		ui.Watch(func() float64 { return a.volume.Get() }, func(v, _ float64) {
-			if a.monitor != nil {
-				a.monitor.Volume(int(v * 100))
-			}
-			if a.r != nil {
-				a.r.Volume(int(v * 100))
-			}
-			if a.song != nil {
-				a.song.Player.SetVolume(v)
-			}
-		})
-		ui.Show(a.tab, a.panel, func() {
-			ui.Column().Style(s.Width(s.Fill), s.Padding(22), s.Gap(14), s.Background(s.Hex("#1A2830")), s.Radius(18)).Children(func() {
-				ui.Row().Style(s.Gap(10), s.Align(s.Center)).Children(func() {
-					ui.Icon(iconWave).Style(s.Width(20), s.Height(20), s.TextColor(accent))
-					ui.Text(func() string { return a.title.Get() }).Style(s.FontSize(21), s.FontWeight(s.Bold))
+	ctx := ui.Current()
+	ctx.SetTheme(soryvuTheme())
+	ui.Watch(func() float64 { return a.volume.Get() }, func(v, _ float64) {
+		if a.monitor != nil {
+			a.monitor.Volume(int(v * 100))
+		}
+		if a.r != nil {
+			a.r.Volume(int(v * 100))
+		}
+		if a.song != nil {
+			a.song.Player.SetVolume(v)
+		}
+	})
+	ui.Watch(func() float64 { return a.level.Get() }, func(v, _ float64) {
+		if a.mirror != nil {
+			a.mirror.Volume(int(v * 100))
+		}
+	})
+	ui.Watch(func() float64 { return a.delay.Get() }, func(v, _ float64) {
+		if a.r != nil {
+			a.r.Delay(int(v))
+		}
+	})
+	ui.Watch(func() int { return a.channel.Get() }, func(v, _ int) {
+		if a.r != nil {
+			a.r.Channel(v)
+		}
+	})
+
+	rootBg := colorWinBg
+	sidebarBg := colorSidebarSolid
+	if ctx.Vibrancy().Get() {
+		rootBg = s.RGBA(16, 22, 26, 0.35)
+		sidebarBg = s.RGBA(18, 26, 31, 0.45)
+	}
+
+	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(rootBg), s.TextColor(colorText)).Children(func() {
+		a.titleBar()
+		ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1)).Children(func() {
+			ui.Sidebar(a.page, func() {
+				ui.SidebarSection("Audio", a.navAudioOpen, func() {
+					ui.SidebarItem("player", iconWave, "Pemutar")
+					ui.SidebarItem("host", iconRadio, "Host LAN").Children(func() {
+						ui.Show(a.hosting, func() {
+							ui.Badge(func() string { return fmt.Sprintf("%d", a.peerCount.Get()) })
+						})
+					})
+					ui.SidebarItem("receiver", iconModeSpeaker, "Speaker LAN").Children(func() {
+						ui.Show(a.receiving, func() {
+							ui.Badge("ON")
+						})
+					})
 				})
-				ui.Text(func() string { return a.status.Get() }).Style(s.FontSize(13), s.TextColor(s.Hex("#ABBFCA")))
-				wave := ui.Box().Style(s.Width(s.Fill), s.Height(92)).Draw(func(p *ui.Painter, b ui.Rect) {
-					step := b.W / 96
-					for i := 0; i < 96; i++ {
-						h := float32(3)
-						if a.song != nil {
-							h += float32(math.Sqrt(float64(a.song.Peaks[i]))) * (b.H - 3)
-						}
-						color := s.Hex("#7195A1")
-						if float64(i) < a.progress.Peek()*96 {
-							color = accent
-						}
-						p.Fill(ui.Rect{X: b.X + float32(i)*step, Y: b.Y + (b.H-h)/2, W: step * .65, H: h}, color, 2)
-					}
+				ui.SidebarSection("Sistem", a.navSysOpen, func() {
+					ui.SidebarItem("settings", iconGear, "Pengaturan")
 				})
-				ui.Watch(func() float64 { return a.progress.Get() }, func(_, _ float64) { wave.Repaint() })
-				ui.Text(func() string { return a.clock.Get() }).Style(s.TextColor(accent))
-				ui.Row().Style(s.Gap(10)).Children(func() {
-					ui.Button("Putar / Jeda").Style(s.Background(accent), s.TextColor(s.Hex("#102C26")), s.Radius(9), s.Height(40), s.Width(154), s.Hover(s.Background(s.Hex("#73EAC7"))), s.Pressed(s.Background(s.Hex("#46C59F")))).OnClick(a.toggle)
-					ui.Button("Berhenti").Style(secondary).OnClick(a.stop)
+			}).Style(
+				s.Width(208),
+				s.Height(s.Fill),
+				s.Background(sidebarBg),
+				s.BorderWidth(0, 1, 0, 0),
+				s.BorderColor(colorDivider),
+				s.Padding(10),
+			)
+			ui.ScrollView().Style(s.Grow(1), s.Shrink(1), s.Height(s.Fill)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(20)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(780), s.Gap(12)).Children(func() {
+						ui.DynamicOn(func() string { return a.page.Get() }, func(p string) {
+							switch p {
+							case "host":
+								a.hostPage()
+							case "receiver":
+								a.receiverPage()
+							case "settings":
+								a.settingsPage()
+							default:
+								a.playerPage()
+							}
+						})
+					})
 				})
-			})
-			ui.Row().Style(s.Gap(16), s.Align(s.Center)).Children(func() {
-				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-					ui.Icon(iconVolume).Style(s.Width(16), s.Height(16), s.TextColor(accent))
-					ui.Text("Volume")
-				})
-				ui.Slider(a.volume, 0, 1).Style(s.Width(330))
-				ui.Text(func() string { return fmt.Sprintf("%.0f%%", a.volume.Get()*100) })
-			})
-			ui.Row().Style(s.Gap(12)).Children(func() {
-				ui.Button("Pilih WAV").Style(secondary).OnClick(func() {
-					paths, e := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Pilih WAV", Filters: []mygo.FileFilter{{Name: "WAV", Extensions: []string{"wav"}}}})
-					if e != nil {
-						a.status.Set("Gagal membuka dialog")
-						return
-					}
-					if len(paths) > 0 {
-						a.load(paths[0], filepath.Base(paths[0]))
-					}
-				})
-				ui.Button("Audio uji").Style(secondary).OnClick(a.demo)
 			})
 		})
 	})
 }
+
 func main() { run(nil) }
+
 func run(ready func(*mygo.Window)) {
 	a := newApp()
 	mygo.App.OnWindowAllClosed(func() { mygo.App.Quit() })
 	mygo.App.WhenReady(func() {
 		a.updates.Start(func() bool { return a.playing || a.h != nil || a.r != nil || a.mirror != nil })
-		window := mygo.NewWindow(mygo.WindowOptions{Title: "Soryvu", Width: 730, Height: 710, MinWidth: 700, MinHeight: 690, Content: ui.View(a.view)})
+		window := mygo.NewWindow(mygo.WindowOptions{
+			Title:           "Soryvu",
+			Width:           920,
+			Height:          680,
+			MinWidth:        760,
+			MinHeight:       540,
+			TitleBarStyle:   mygo.TitleBarHidden,
+			Vibrancy:        mygo.VibrancyMica,
+			BackgroundColor: "#10161A",
+			StateKey:        "main",
+			Content:         ui.View(a.view),
+		})
 		a.setupTray(window)
 		if ready != nil {
 			ready(window)
