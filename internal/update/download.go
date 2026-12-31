@@ -20,7 +20,12 @@ const maxPackage = 256 << 20
 
 //go:embed public.txt
 var encodedKey string
-var invalid = errors.New("Tanda tangan atau ukuran paket tidak valid")
+var (
+	invalid       = errors.New("Tanda tangan atau ukuran paket tidak valid")
+	errBadSig     = errors.New("Verifikasi tanda tangan Ed25519 gagal. Pastikan memakai rilis publik terbaru.")
+	errBadSize    = errors.New("Ukuran paket unduhan tidak sesuai.")
+	errCacheWrite = errors.New("Gagal menyiapkan direktori cache pembaruan.")
+)
 
 func get(ctx context.Context, c *http.Client, url string) (io.ReadCloser, error) {
 	req, e := http.NewRequestWithContext(ctx, "GET", url, nil)
@@ -74,16 +79,19 @@ func download(ctx context.Context, c *http.Client, o offer, dir, key string, not
 	sig, e := io.ReadAll(io.LimitReader(sigBody, ed25519.SignatureSize+1))
 	sigBody.Close()
 	if e != nil || len(sig) != ed25519.SignatureSize {
-		return "", invalid
+		return "", errBadSig
 	}
 	body, e := get(ctx, c, o.url)
 	if e != nil {
 		return "", e
 	}
 	defer body.Close()
+	if e = os.MkdirAll(dir, 0o700); e != nil {
+		return "", errCacheWrite
+	}
 	tmp, e := os.MkdirTemp(dir, "soryvu-update-")
 	if e != nil {
-		return "", e
+		return "", errCacheWrite
 	}
 	ok := false
 	path := filepath.Join(tmp, o.name)
@@ -101,12 +109,18 @@ func download(ctx context.Context, c *http.Client, o offer, dir, key string, not
 	hash := sha256.New()
 	n, e := io.Copy(io.MultiWriter(f, hash, &meter{total: o.size, notify: notify}), io.LimitReader(body, o.size+1))
 	closeErr := f.Close()
-	if e != nil || closeErr != nil || n != o.size || ctx.Err() != nil {
-		return "", invalid
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if e != nil || closeErr != nil {
+		return "", errors.New("Unduhan terputus atau gagal ditulis ke disk.")
+	}
+	if n != o.size {
+		return "", errBadSize
 	}
 	message := fmt.Sprintf("Soryvu-v1 %s %x", o.name, hash.Sum(nil))
 	if !ed25519.Verify(pub, []byte(message), sig) {
-		return "", invalid
+		return "", errBadSig
 	}
 	if e = os.WriteFile(path+".sig", sig, 0600); e != nil {
 		return "", e

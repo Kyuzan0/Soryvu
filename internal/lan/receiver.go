@@ -63,11 +63,15 @@ func (r *Receiver) Ended() bool {
 }
 func Join(ip string) (*Receiver, error) {
 	ip, pin, _ := strings.Cut(strings.TrimSpace(ip), "#")
-	pin = strings.ToLower(pin)
+	ip = strings.TrimSpace(ip)
+	pin = strings.ToLower(strings.TrimSpace(pin))
 	if _, err := hex.DecodeString(pin); err != nil || len(pin) != 24 {
 		return nil, errors.New("Gunakan IP#sidik-jari dari host")
 	}
-	ip = strings.TrimSuffix(strings.TrimSuffix(strings.TrimPrefix(ip, "https://"), "/"), ":4318")
+	if len(ip) >= 8 && strings.EqualFold(ip[:8], "https://") {
+		ip = ip[8:]
+	}
+	ip = strings.TrimSuffix(strings.TrimSuffix(ip, "/"), ":4318")
 	addr, e := netip.ParseAddr(ip)
 	if e != nil || !addr.Is4() || (!addr.IsPrivate() && ip != "127.0.0.1") {
 		return nil, errors.New("Masukkan IP privat host")
@@ -160,6 +164,7 @@ func (t *timeline) Read(buf []float32) (int, error) {
 		if offset+count > frames {
 			break
 		}
+		t.queue[0] = Packet{}
 		t.queue = t.queue[1:]
 	}
 	if ch := t.receiver.channel.Load(); t.channels == 2 && ch != 0 {
@@ -346,6 +351,16 @@ func (r *Receiver) stream(parent context.Context, url, key string, epoch int, cl
 			start := time.Now()
 			res, e := client.Do(req)
 			if e != nil {
+				return
+			}
+			if res.StatusCode == http.StatusForbidden {
+				res.Body.Close()
+				r.setStatus(Disconnected, "Ditolak atau sesi berakhir")
+				return
+			}
+			if res.StatusCode != http.StatusOK {
+				res.Body.Close()
+				r.setStatus(Reconnecting, "Menyambung ulang audio")
 				return
 			}
 			var f Packet

@@ -39,8 +39,14 @@ func (m *mobile) hostTick() {
 	m.visible.Set(h.Visible())
 	p, n := h.Peers()
 	m.pending = p
+	m.hasPending.Set(p.Code != "")
 	m.hostInfo.Set(fmt.Sprintf("%s\n#%s\n%d speaker | %s %s", h.URL, h.Pin, n, p.IP, p.Code))
 	if m.track == nil || m.start.IsZero() || time.Now().Before(m.start) {
+		return
+	}
+	if m.track.Player.Err() != nil {
+		m.stopTrack()
+		m.status.Set("Gagal memutar WAV. Pilih berkas lain.")
 		return
 	}
 	if !m.track.Player.Playing() {

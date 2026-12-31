@@ -28,7 +28,10 @@ Invoke-CheckedCommand go @androidArgs ./mobile
 $apk = "$out/mobile/android/soryvu-mobile-$version.apk"
 $installer = "$out/desktop/windows-amd64/soryvu-setup-$version-amd64.exe"
 $sdk = if ($env:ANDROID_HOME) { $env:ANDROID_HOME } else { "$env:LOCALAPPDATA/Android/Sdk" }
-$tools = "$sdk/build-tools/36.0.0"
+$buildToolsRoot = Join-Path $sdk 'build-tools'
+$latestTools = Get-ChildItem -Directory -Path $buildToolsRoot -ErrorAction SilentlyContinue | Sort-Object { try { [version]$_.Name } catch { [version]'0.0.0' } } -Descending | Select-Object -First 1
+if (-not $latestTools) { throw "Android build-tools not found under $buildToolsRoot" }
+$tools = $latestTools.FullName
 Invoke-CheckedCommand "$tools/apksigner.bat" verify $apk
 $info = & "$tools/aapt2.exe" dump badging $apk
 if ($LASTEXITCODE -ne 0 -or !$info -or !$info[0].Contains("versionCode='$code'") -or !$info[0].Contains("versionName='$version'") -or !$info[0].Contains("name='local.soryvu.receiver'")) { throw 'APK metadata mismatch' }

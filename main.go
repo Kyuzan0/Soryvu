@@ -420,6 +420,8 @@ func main() { run(nil) }
 func run(ready func(*mygo.Window)) {
 	a := newApp()
 	mygo.App.OnWindowAllClosed(func() { mygo.App.Quit() })
+	done := make(chan struct{})
+	defer close(done)
 	mygo.App.WhenReady(func() {
 		a.updates.Start(func() bool { return a.playing || a.h != nil || a.r != nil || a.mirror != nil })
 		window := mygo.NewWindow(mygo.WindowOptions{
@@ -439,11 +441,18 @@ func run(ready func(*mygo.Window)) {
 			ready(window)
 		}
 		go func() {
-			for range time.Tick(125 * time.Millisecond) {
-				mygo.RunOnMain(func() {
-					a.tick()
-					a.syncTray()
-				})
+			ticker := time.NewTicker(125 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-done:
+					return
+				case <-ticker.C:
+					mygo.RunOnMain(func() {
+						a.tick()
+						a.syncTray()
+					})
+				}
 			}
 		}()
 	})
