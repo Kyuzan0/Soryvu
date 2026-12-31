@@ -12,9 +12,14 @@ func Discover() string {
 	defer cancel()
 	names := []string{"soryvu.local", "soryvu"}
 	_, records, _ := net.DefaultResolver.LookupSRV(ctx, "soryvu", "tcp", "local.")
+	added := 0
 	for _, r := range records {
-		if r.Port == Port {
+		if added >= 6 {
+			break
+		}
+		if r.Port == Port && r.Target != "" && r.Target != "." {
 			names = append([]string{r.Target}, names...)
+			added++
 		}
 	}
 	result := make(chan string, len(names))

@@ -154,7 +154,7 @@ type mobile struct {
 	results                            *ui.Signal[*[]lan.Candidate]
 	searchID                           int
 	host                               *lan.Host
-	hosting                            *ui.Signal[bool]
+	hosting, hasPending                *ui.Signal[bool]
 	pending                            lan.Peer
 	track                              *audio.Song
 	start                              time.Time
@@ -174,8 +174,9 @@ func newMobile() *mobile {
 		visible:   ui.NewSignal(false),
 		searching: ui.NewSignal(false),
 		results:   ui.NewSignal(new([]lan.Candidate)),
-		hosting:   ui.NewSignal(false),
-		hostInfo:  ui.NewSignal(""),
+		hosting:    ui.NewSignal(false),
+		hasPending: ui.NewSignal(false),
+		hostInfo:   ui.NewSignal(""),
 		channel:   ui.NewSignal(0),
 		address:   ui.NewSignal(""),
 		status:    ui.NewSignal("Di host, tekan Tampilkan 60 dtk. Lalu pilih Cari host."),
@@ -212,6 +213,7 @@ func (m *mobile) stop() {
 		m.host.Close()
 		m.host = nil
 		m.hosting.Set(false)
+		m.hasPending.Set(false)
 		m.hostInfo.Set("")
 		m.pending = lan.Peer{}
 	}
@@ -447,8 +449,8 @@ func (m *mobile) view() {
 						})
 					})
 					ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-						ui.Button("Izinkan").Style(mPrimaryBtn(), s.Grow(1), s.Shrink(1)).OnClick(func() { m.decide(true) })
-						ui.Button("Tolak").Style(mDangerBtn(), s.Grow(1), s.Shrink(1)).OnClick(func() { m.decide(false) })
+						ui.Button("Izinkan").Style(mPrimaryBtn(), s.Grow(1), s.Shrink(1)).Disabled(func() bool { return !m.hasPending.Get() }).OnClick(func() { m.decide(true) })
+						ui.Button("Tolak").Style(mDangerBtn(), s.Grow(1), s.Shrink(1)).Disabled(func() bool { return !m.hasPending.Get() }).OnClick(func() { m.decide(false) })
 					})
 					mDivider()
 					ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {

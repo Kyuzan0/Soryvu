@@ -42,6 +42,10 @@ func (h *Host) Hide() {
 func (h *Host) hide() {
 	if h.beacon != nil {
 		h.beaconTimer.Stop()
+		if h.beaconStop != nil {
+			close(h.beaconStop)
+			h.beaconStop = nil
+		}
 		h.beacon.Close()
 		h.beacon = nil
 	}
@@ -67,7 +71,9 @@ func (h *Host) announce(ip net.IP, dst *net.UDPAddr, duration time.Duration) err
 		c.Close()
 		return e
 	}
+	stopCh := make(chan struct{})
 	h.beacon = c
+	h.beaconStop = stopCh
 	stop := func() {
 		h.mu.Lock()
 		defer h.mu.Unlock()
@@ -77,11 +83,17 @@ func (h *Host) announce(ip net.IP, dst *net.UDPAddr, duration time.Duration) err
 	}
 	h.beaconTimer = time.AfterFunc(duration, stop)
 	go func() {
+		ticker := time.NewTicker(500 * time.Millisecond)
+		defer ticker.Stop()
 		defer stop()
 		for {
-			time.Sleep(500 * time.Millisecond)
-			if _, e := c.WriteToUDP(payload, dst); e != nil {
+			select {
+			case <-stopCh:
 				return
+			case <-ticker.C:
+				if _, e := c.WriteToUDP(payload, dst); e != nil {
+					return
+				}
 			}
 		}
 	}()

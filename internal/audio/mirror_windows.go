@@ -64,13 +64,19 @@ type block struct {
 	pcm [32768]byte
 }
 type Mirror struct {
-	volume atomic.Int32
-	quit   chan struct{}
-	done   chan error
+	volume   atomic.Int32
+	stopOnce sync.Once
+	quit     chan struct{}
+	done     chan error
 }
 
-func (m *Mirror) Volume(n int)         { m.volume.Store(int32(min(100, max(0, n)))) }
-func (m *Mirror) Stop()                { close(m.quit); <-m.done }
+func (m *Mirror) Volume(n int) { m.volume.Store(int32(min(100, max(0, n)))) }
+func (m *Mirror) Stop() {
+	m.stopOnce.Do(func() {
+		close(m.quit)
+	})
+	<-m.done
+}
 func (m *Mirror) Result() <-chan error { return m.done }
 
 func (s *Song) MirrorTo(out Output, offset time.Duration, level int) (*Mirror, error) {

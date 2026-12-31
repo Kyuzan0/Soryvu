@@ -38,6 +38,7 @@ func (m *playback) feed(r *Receiver, f Packet, shift int64) {
 	t.follow(time.Now().UnixMilli()+t.clock, pos)
 	t.queue = append(t.queue, f)
 	if len(t.queue) > 56 {
+		t.queue[0] = Packet{}
 		t.queue = t.queue[1:]
 	}
 	t.mu.Unlock()

@@ -72,6 +72,14 @@ func (u *Controller) Stop() {
 	}
 }
 func (u *Controller) save() {
+	if u.file == "" {
+		u.label.Set("Setelan gagal disimpan")
+		return
+	}
+	if os.MkdirAll(filepath.Dir(u.file), 0o700) != nil {
+		u.label.Set("Setelan gagal disimpan")
+		return
+	}
 	data, _ := json.Marshal(u.prefs)
 	if os.WriteFile(u.file, data, 0600) != nil {
 		u.label.Set("Setelan gagal disimpan")
@@ -202,7 +210,7 @@ func (u *Controller) fetch(o offer) {
 				return
 			}
 			if e != nil {
-				info("Unduhan atau verifikasi gagal. Paket tidak dipasang.")
+				info("Unduhan gagal: " + e.Error())
 				return
 			}
 			u.ready = path

@@ -44,6 +44,7 @@ type Packet struct {
 type Host struct {
 	beacon         *net.UDPConn
 	beaconTimer    *time.Timer
+	beaconStop     chan struct{}
 	lastSignal     time.Time
 	mu             sync.Mutex
 	server         *http.Server
@@ -186,10 +187,16 @@ func (h *Host) Push(pcm []byte, end time.Time) Packet {
 	return p
 }
 func (h *Host) File(pcm []byte, rate, channels int, start time.Time, offset time.Duration) {
+	if rate <= 0 || (channels != 1 && channels != 2) {
+		return
+	}
+	if offset < 0 {
+		offset = 0
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.reset("file")
-	frame := min(int(offset.Seconds()*float64(rate)), len(pcm)/(2*channels))
+	frame := max(0, min(int(offset.Seconds()*float64(rate)), len(pcm)/(2*channels)))
 	h.pcm = pcm[frame*channels*2:]
 	h.rate = rate
 	h.channels = channels
@@ -286,7 +293,13 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.cleanup(now)
 	w.Header().Set("Content-Type", "application/json")
 	if r.URL.Path == "/join" {
-		if len(h.peers) >= 16 {
+		pendingPerIP := 0
+		for _, p := range h.peers {
+			if !p.allowed && p.IP == ip {
+				pendingPerIP++
+			}
+		}
+		if len(h.peers) >= 16 || pendingPerIP >= 2 {
 			h.mu.Unlock()
 			w.WriteHeader(429)
 			return
