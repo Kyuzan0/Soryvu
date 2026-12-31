@@ -40,6 +40,9 @@ var (
 	mColorDangerPress  = s.Hex("#30181D")
 	mColorDangerBorder = s.Hex("#7D3A46")
 	mColorDangerText   = s.Hex("#FFB8C1")
+	mColorWarnBg       = s.RGBA(245, 185, 66, 0.12)
+	mColorWarnBorder   = s.RGBA(245, 185, 66, 0.42)
+	mColorWarnText     = s.Hex("#F7CE76")
 	mColorInfoBg       = s.RGBA(96, 195, 252, 0.11)
 	mColorInfoBorder   = s.RGBA(96, 195, 252, 0.36)
 	mColorInfoText     = s.Hex("#8ED7FF")
@@ -50,6 +53,8 @@ var (
 	mIconShield  = assets.Icon("shield")
 	mIconInfo    = assets.Icon("info")
 	mIconCheck   = assets.Icon("check")
+	mIconWarning = assets.Icon("warning")
+	mIconCross   = assets.Icon("cross")
 	mIconSpeaker = assets.Icon("speaker")
 	mIconRadio   = assets.Icon("radio")
 )
@@ -161,8 +166,8 @@ type mobile struct {
 	hostInfo                           *ui.Signal[string]
 	channel                            *ui.Signal[int]
 	receiver                           *lan.Receiver
-	address, status                    *ui.Signal[string]
-	connected, paused                  *ui.Signal[bool]
+	address, status, statusKind        *ui.Signal[string]
+	connected, paused, copied          *ui.Signal[bool]
 	volume, trim                       *ui.Signal[float64]
 	userPaused, interrupted, announced bool
 	published                          mygo.PlaybackState
@@ -178,13 +183,20 @@ func newMobile() *mobile {
 		hasPending: ui.NewSignal(false),
 		hostInfo:   ui.NewSignal(""),
 		channel:   ui.NewSignal(0),
-		address:   ui.NewSignal(""),
-		status:    ui.NewSignal("Di host, tekan Tampilkan 60 dtk. Lalu pilih Cari host."),
-		connected: ui.NewSignal(false),
-		paused:    ui.NewSignal(false),
-		volume:    ui.NewSignal(.5),
+		address:    ui.NewSignal(""),
+		status:     ui.NewSignal("Di host, tekan Tampilkan 60 dtk. Lalu pilih Cari host."),
+		statusKind: ui.NewSignal("info"),
+		connected:  ui.NewSignal(false),
+		paused:     ui.NewSignal(false),
+		copied:     ui.NewSignal(false),
+		volume:     ui.NewSignal(.5),
 		trim:      ui.NewSignal(0.0),
 	}
+}
+
+func (m *mobile) setStatus(kind, msg string) {
+	m.statusKind.Set(kind)
+	m.status.Set(msg)
 }
 
 func (m *mobile) join() {
@@ -193,7 +205,7 @@ func (m *mobile) join() {
 	}
 	r, err := lan.Join(m.address.Peek())
 	if err != nil {
-		m.status.Set(err.Error())
+		m.setStatus("error", err.Error())
 		return
 	}
 	m.clearSearch()
@@ -202,7 +214,7 @@ func (m *mobile) join() {
 	r.Delay(int(m.trim.Peek()))
 	r.Channel(m.channel.Peek())
 	m.connected.Set(true)
-	m.status.Set(r.Status())
+	m.setStatus("info", r.Status())
 }
 
 func (m *mobile) stop() {
@@ -300,14 +312,21 @@ func (m *mobile) refresh() {
 		return
 	}
 	if r.Ended() {
-		m.status.Set(r.Status())
+		m.setStatus("error", r.Status())
 		m.stop()
 		return
 	}
 	pause := m.userPaused || m.interrupted
 	m.paused.Set(pause)
 	r.SetPaused(pause)
-	m.status.Set(r.Status())
+	switch r.State() {
+	case lan.Reconnecting:
+		m.setStatus("warning", r.Status())
+	case lan.Receiving, lan.Idle:
+		m.setStatus("success", r.Status())
+	default:
+		m.setStatus("info", r.Status())
+	}
 	state := mediaState(r.State(), pause)
 	if !m.announced && r.State() == lan.Receiving {
 		m.announced = true
@@ -331,9 +350,24 @@ func (m *mobile) roleKey() string {
 		return "host"
 	}
 	if m.connected.Get() {
+		if m.statusKind.Get() == "warning" {
+			return "reconnecting"
+		}
 		return "receiver"
 	}
 	return "idle"
+}
+
+func (m *mobile) copyHostURL() {
+	if m.host == nil {
+		return
+	}
+	mygo.Clipboard.WriteText(m.host.URL + "#" + m.host.Pin)
+	m.copied.Set(true)
+	m.setStatus("success", "Tautan host disalin.")
+	time.AfterFunc(2*time.Second, func() {
+		mygo.RunOnMain(func() { m.copied.Set(false) })
+	})
 }
 
 func (m *mobile) header() {
@@ -361,6 +395,8 @@ func (m *mobile) header() {
 			switch role {
 			case "host":
 				label, ic, bg, bd, fg = "Host WAV", mIconRadio, mColorAccentTint, mColorAccentLine, mColorAccent
+			case "reconnecting":
+				label, ic, bg, bd, fg = "Menyambung…", mIconWarning, mColorWarnBg, mColorWarnBorder, mColorWarnText
 			case "receiver":
 				label, ic, bg, bd, fg = "Terhubung", mIconCheck, mColorAccentTint, mColorAccentLine, mColorAccent
 			}
@@ -382,10 +418,15 @@ func (m *mobile) header() {
 }
 
 func (m *mobile) statusBar() {
-	ui.DynamicOn(m.roleKey, func(role string) {
+	ui.DynamicOn(func() string { return m.statusKind.Get() }, func(kind string) {
 		bg, bd, fg, ic := mColorInfoBg, mColorInfoBorder, mColorInfoText, mIconInfo
-		if role == "receiver" || role == "host" {
+		switch kind {
+		case "success":
 			bg, bd, fg, ic = mColorAccentTint, mColorAccentLine, mColorAccent, mIconCheck
+		case "warning":
+			bg, bd, fg, ic = mColorWarnBg, mColorWarnBorder, mColorWarnText, mIconWarning
+		case "error":
+			bg, bd, fg, ic = mColorDangerBg, mColorDangerBorder, mColorDangerText, mIconCross
 		}
 		ui.Row().Style(
 			s.Width(s.Fill),
@@ -437,6 +478,12 @@ func (m *mobile) view() {
 					).Children(func() {
 						ui.Text(func() string { return m.hostInfo.Get() }).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(mColorAccent))
 					})
+					ui.Button(func() string {
+						if m.copied.Get() {
+							return "Disalin"
+						}
+						return "Salin tautan host"
+					}).Style(mSecondaryBtn()).OnClick(m.copyHostURL)
 					ui.Show(m.visible, func() {
 						ui.Button("Sembunyikan").Style(mSecondaryBtn()).OnClick(func() { m.host.Hide(); m.visible.Set(false) })
 					}, func() {

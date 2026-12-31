@@ -207,13 +207,18 @@ func (r *Receiver) listen(ctx context.Context, url string) {
 		return
 	}
 	key = j.Key
-	defer func() { request(context.Background(), "/leave", nil) }()
+	defer func() {
+		leaveCtx, cancel := context.WithTimeout(context.Background(), 400*time.Millisecond)
+		defer cancel()
+		request(leaveCtx, "/leave", nil)
+	}()
 	r.setStatus(AwaitingApproval, "Cocokkan kode "+j.Code+" di host")
 	var player playback
 	reset := player.close
 	defer reset()
 	epoch, seq := 0, 0
 	var clock clockFilter
+	var lostSince time.Time
 	wait := time.Duration(0)
 	for {
 		select {
@@ -229,10 +234,25 @@ func (r *Receiver) listen(ctx context.Context, url string) {
 			return
 		}
 		if code == 202 {
+			lostSince = time.Time{}
 			wait = 450 * time.Millisecond
 			continue
 		}
 		if err != nil || code != 200 {
+			if err != nil {
+				msg := err.Error()
+				if strings.Contains(msg, "sidik jari TLS salah") || strings.Contains(msg, "sertifikat kedaluwarsa") {
+					r.setStatus(Disconnected, "Host dimulai ulang atau sertifikat berubah. Sambungkan ulang.")
+					return
+				}
+			}
+			if lostSince.IsZero() {
+				lostSince = time.Now()
+			}
+			if time.Since(lostSince) >= 12*time.Second {
+				r.setStatus(Disconnected, "Host terputus atau mati.")
+				return
+			}
 			r.setStatus(Reconnecting, "Menyambung ulang…")
 			reset()
 			clock = clockFilter{}
@@ -240,6 +260,7 @@ func (r *Receiver) listen(ctx context.Context, url string) {
 			wait = 600 * time.Millisecond
 			continue
 		}
+		lostSince = time.Time{}
 		if f.HostLag < -350 || f.HostLag > 350 || f.Now <= 0 || f.Now > 1e13 {
 			r.setStatus(Disconnected, "Waktu host tidak valid")
 			return
@@ -301,6 +322,7 @@ func (r *Receiver) stream(parent context.Context, url, key string, epoch int, cl
 			return
 		}
 		for {
+			// Keep b allocated inside the loop so each frame owns a distinct slice.
 			var b [recordSize]byte
 			if _, e := io.ReadFull(res.Body, b[:]); e != nil {
 				return

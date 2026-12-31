@@ -18,6 +18,7 @@ const outputDisabledLabel = "Nonaktif"
 type network struct {
 	visible, liveOn, hosting, receiving, hasPending, copied *ui.Signal[bool]
 	peerCount                                               *ui.Signal[int]
+	outputVer                                               *ui.Signal[int]
 	monitor                                                 *lan.Receiver
 	extra                                                   *audio.Output
 	mirror                                                  *audio.Mirror
@@ -66,6 +67,7 @@ func networkUI() *network {
 		hasPending:    ui.NewSignal(false),
 		copied:        ui.NewSignal(false),
 		peerCount:     ui.NewSignal(0),
+		outputVer:     ui.NewSignal(0),
 		channel:       ui.NewSignal(0),
 		device:        str(outputDisabledLabel),
 		outputChoices: availableOutputNames(),
@@ -227,12 +229,20 @@ func (a *app) tick() {
 	if a.r != nil {
 		a.receiving.Set(true)
 		a.role.Set("receiver")
-		a.setLine("info", a.r.Status())
-		if a.r.Ended() {
+		st := a.r.State()
+		switch {
+		case a.r.Ended():
+			a.setLine("error", a.r.Status())
 			a.r = nil
 			a.receiving.Set(false)
 			a.role.Set("local")
 			a.mode.Set("AUDIO LOKAL")
+		case st == lan.Reconnecting:
+			a.setLine("warning", a.r.Status())
+		case st == lan.Receiving || st == lan.Idle:
+			a.setLine("success", a.r.Status())
+		default:
+			a.setLine("info", a.r.Status())
 		}
 	}
 	if a.h != nil {
@@ -502,7 +512,10 @@ func (a *app) settingsPage() {
 	card(func() {
 		sectionLabel("SPEAKER WAV TAMBAHAN")
 		settingsRow("Perangkat keluaran kedua", "Salin pemutaran WAV lokal ke speaker tambahan selain output utama.", func() {
-			ui.Select(a.device, func() []string { return a.outputChoices }).Label("Speaker WAV tambahan").Style(s.MinWidth(220))
+			ui.Select(a.device, func() []string {
+				_ = a.outputVer.Get()
+				return a.outputChoices
+			}).Label("Speaker WAV tambahan").Style(s.MinWidth(220))
 			ui.Watch(func() string { return a.device.Get() }, func(v, prev string) {
 				if v != prev {
 					a.applyOutputByName(v)
@@ -510,6 +523,7 @@ func (a *app) settingsPage() {
 			})
 			ui.Button("Muat ulang").Style(secondaryBtnStyle()).OnClick(func() {
 				a.outputChoices = availableOutputNames()
+				a.outputVer.Set(a.outputVer.Peek() + 1)
 			})
 		})
 		dividerLine()
