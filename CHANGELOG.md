@@ -8,6 +8,17 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-31
+
+### Fixed
+
+- Updater melaporkan pesan error spesifik (tanda tangan Ed25519, ukuran, disk) dan membuat direktori cache/preferensi otomatis (`os.MkdirAll`).
+- Validasi `Host.File()` mencegah panic akibat `offset` negatif atau `rate`/`channels` tidak valid; batas maks. 2 permintaan `/join` *pending* per IP.
+- `Mirror.Stop()` dilindungi `sync.Once`; ticker desktop `main.go` dan goroutine beacon `announce()` berhenti bersih.
+- Heartbeat `stream()` menangani `HTTP 403` langsung, buffer `t.queue` dibersihkan saat dibuang, record SRV DNS dibatasi maks. 6, dan `Join()` menormalisasi spasi/skema `https://`.
+- Host WAV mobile memeriksa `Player.Err()` dan menonaktifkan `Izinkan`/`Tolak` saat tidak ada permintaan pending.
+- Skrip `build:local` memakai `powershell` dan `build-soryvu.ps1` mendeteksi versi Android `build-tools` terbaru secara dinamis.
+
 ## [0.5.0] - 2026-12-31
 
 ### Added
