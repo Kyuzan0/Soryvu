@@ -26,10 +26,7 @@ func (a *app) trayMenu(w *mygo.Window) *mygo.Menu {
 			ID:    "show",
 			Label: "Buka Soryvu",
 			Click: func(*mygo.MenuItem, *mygo.Window) {
-				if w != nil {
-					w.Show()
-					w.Focus()
-				}
+				bringWindowToFront(w)
 			},
 		},
 		mygo.Separator(),
@@ -79,8 +76,7 @@ func (a *app) setupTray(w *mygo.Window) {
 	a.tray = tray
 	a.trayKey = key
 	tray.OnClick(func() {
-		w.Show()
-		w.Focus()
+		bringWindowToFront(w)
 	})
 	tray.OnMenuWillOpen(func() {
 		tray.SetMenu(a.trayMenu(w))

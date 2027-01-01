@@ -4,6 +4,8 @@
 
 ## Rencana
 
+**Selesai · v0.6.6** — Penerapan profil langsung tanpa mode Sinkron PC + HP (menyiapkan koreksi PC, menyimpan kanal ke `devices.json`, mengirim ke speaker aktif, `infoBar` di kartu Pengaturan), single-instance desktop (`RequestSingleInstanceLock` + `OnSecondInstance`), restore jendela minimized dari tray, throttle ticker ~500 ms saat minimized, dan rollback `selectCalibrationProfile()`.
+
 **Selesai · v0.6.5** — Registri perangkat tersimpan (`internal/devices`, `devices.json`, alias & kanal default offline di tab **Speaker**), identitas & reconnect store desktop **Speaker LAN**, persistensi preferensi lokal Android (`mobile-prefs.json`), perbaikan `SwapChannels()` sync metadata trusted, dan kartu **Kalibrasi Otomatis** selalu tampil di luar mode Sinkron dengan info syarat speaker tersambung.
 
 **Selesai · v0.6.4** — Perbaikan alur kalibrasi (auto-apply profil cocok, pemulihan trim peer akurat via `initialPeerActive`, rollback `saveStoreWithRollback()`, validasi `profileMatchesActive()`, recovery `.corrupt-*`) dan manajemen **Profil Kalibrasi Tersimpan** multi-profil (`LastProfileID`, pilih/simpan/perbarui/hapus) di halaman **Pengaturan** (PR #21).

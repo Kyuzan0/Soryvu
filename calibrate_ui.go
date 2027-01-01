@@ -12,6 +12,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"soryvu/internal/calibrate"
+	"soryvu/internal/devices"
 	"soryvu/internal/lan"
 )
 
@@ -398,14 +399,11 @@ func (a *app) selectCalibrationProfile(label string) {
 	if c.savedProfile != nil && c.savedProfile.ID == id {
 		return
 	}
-	if !c.store.SetLastProfile(id) {
+	if err := c.saveStoreWithRollback(func() {
+		c.store.SetLastProfile(id)
+	}); err != nil {
+		c.setStatus("error", "Gagal menyimpan pilihan profil: "+err.Error())
 		return
-	}
-	if c.storePath != "" {
-		if err := c.store.Save(c.storePath); err != nil {
-			c.setStatus("error", "Gagal menyimpan pilihan profil: "+err.Error())
-			return
-		}
 	}
 	c.autoAppliedKey = ""
 	c.syncProfileState(true)
@@ -419,7 +417,7 @@ func (a *app) selectCalibrationProfile(label string) {
 
 func (a *app) applySavedProfile() {
 	c := a.cal
-	if c.savedProfile == nil || a.h == nil {
+	if c.savedProfile == nil {
 		return
 	}
 	prof := c.savedProfile
@@ -432,13 +430,39 @@ func (a *app) applySavedProfile() {
 	if outDev, err := calibrate.SystemOutputDevice(); err == nil && outDev.ID != "" && prof.PCOutputID != "" && outDev.ID != prof.PCOutputID {
 		outMismatch = true
 	}
+	pcTrimApplied := false
 	if !outMismatch {
 		if pcTrim, ok := prof.TrimsMS[calibrate.DefaultPCID]; ok {
 			a.monitorDelay.Set(float64(pcTrim))
 			if a.monitor != nil {
 				a.monitor.Delay(pcTrim)
 			}
+			pcTrimApplied = true
 		}
+	}
+	// Persist profile L/R channels to devices.json so offline and non-sync
+	// sessions immediately inherit them on connect.
+	if len(prof.Channels) > 0 && a.speakers != nil && a.speakers.store != nil {
+		_ = a.speakers.saveStoreWithRollback(func() {
+			for id, ch := range prof.Channels {
+				if outMismatch && id == calibrate.DefaultPCID {
+					continue
+				}
+				if !a.speakers.store.SetChannel(id, ch) {
+					name := prof.DeviceNames[id]
+					if id == calibrate.DefaultPCID {
+						name = "PC (Speaker Utama)"
+					}
+					_, _ = a.speakers.store.Upsert(devices.SavedDevice{
+						ID:          id,
+						Name:        name,
+						LastChannel: ch,
+						LastSeenAt:  time.Now(),
+					})
+				}
+			}
+		})
+		a.speakers.offlineVer.Set(a.speakers.offlineVer.Peek() + 1)
 	}
 	expectedPeers := 0
 	for k := range prof.TrimsMS {
@@ -448,24 +472,26 @@ func (a *app) applySavedProfile() {
 	}
 	appliedPeers := 0
 	maxTrim := 0
-	for _, p := range a.h.ActivePeers() {
-		if trim, ok := prof.TrimsMS[p.InstallID]; ok && p.CanCalibrate {
-			a.h.SetPeerCalibration(p.Code, prof.ID, trim, 0)
-			appliedPeers++
-			if trim > maxTrim {
-				maxTrim = trim
-			}
-		}
-	}
-	if prof.Channels != nil {
-		if !outMismatch {
-			if pcCh, ok := prof.Channels[calibrate.DefaultPCID]; ok {
-				a.h.SetLocalChannel(pcCh)
-			}
-		}
+	if a.h != nil {
 		for _, p := range a.h.ActivePeers() {
-			if ch, ok := prof.Channels[p.InstallID]; ok {
-				a.h.SetPeerChannel(p.Code, ch)
+			if trim, ok := prof.TrimsMS[p.InstallID]; ok && p.CanCalibrate {
+				a.h.SetPeerCalibration(p.Code, prof.ID, trim, 0)
+				appliedPeers++
+				if trim > maxTrim {
+					maxTrim = trim
+				}
+			}
+		}
+		if prof.Channels != nil {
+			if !outMismatch {
+				if pcCh, ok := prof.Channels[calibrate.DefaultPCID]; ok {
+					a.h.SetLocalChannel(pcCh)
+				}
+			}
+			for _, p := range a.h.ActivePeers() {
+				if ch, ok := prof.Channels[p.InstallID]; ok {
+					a.h.SetPeerChannel(p.Code, ch)
+				}
 			}
 		}
 		a.syncSpeakers()
@@ -478,8 +504,20 @@ func (a *app) applySavedProfile() {
 		c.setStatus("warning", "Output PC berbeda dengan profil \""+prof.DisplayName()+"\". Trim PC dilewati.")
 		return
 	}
+	if a.h == nil {
+		if pcTrimApplied {
+			c.setStatus("success", fmt.Sprintf("Profil \"%s\" disiapkan (Koreksi PC %+d ms & kanal tersimpan).", prof.DisplayName(), int(a.monitorDelay.Peek())))
+		} else {
+			c.setStatus("success", "Profil \""+prof.DisplayName()+"\" disiapkan untuk sesi berikutnya.")
+		}
+		return
+	}
 	if appliedPeers < expectedPeers {
-		c.setStatus("warning", fmt.Sprintf("Profil \"%s\" diterapkan sebagian (%d/%d speaker cocok).", prof.DisplayName(), appliedPeers, expectedPeers))
+		c.setStatus("warning", fmt.Sprintf("Profil \"%s\" diterapkan sebagian (%d/%d speaker cocok); trim PC & kanal disimpan.", prof.DisplayName(), appliedPeers, expectedPeers))
+		return
+	}
+	if !a.monitorOn.Peek() {
+		c.setStatus("success", "Profil \""+prof.DisplayName()+"\" diterapkan ke speaker & koreksi PC disiapkan.")
 		return
 	}
 	c.setStatus("success", "Profil \""+prof.DisplayName()+"\" diterapkan ke PC dan speaker.")
@@ -908,7 +946,8 @@ func (a *app) savedProfilesCard() {
 	c := a.cal
 	card(func() {
 		sectionLabel("PROFIL KALIBRASI TERSIMPAN")
-		settingsRow("Profil aktif", "Profil terakhir otomatis dimuat saat startup dan diterapkan bila perangkat cocok.", func() {
+		infoBar(c.statusKind, c.status)
+		settingsRow("Profil aktif", "Profil terakhir otomatis dimuat saat startup dan dapat langsung diterapkan kapan saja.", func() {
 			ui.Select(c.selectedLabel, func() []string {
 				_ = c.profileVer.Get()
 				return c.profileChoices()
@@ -930,7 +969,7 @@ func (a *app) savedProfilesCard() {
 		dividerLine()
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Show(c.hasProfile, func() {
-				ui.Button("Terapkan").Style(primaryBtnStyle()).Disabled(func() bool { return !a.monitorOn.Get() }).OnClick(a.applySavedProfile)
+				ui.Button("Terapkan").Style(primaryBtnStyle()).OnClick(a.applySavedProfile)
 			})
 			ui.Button("Impor JSON").Style(secondaryBtnStyle()).OnClick(a.importCalibrationProfile)
 			ui.Show(func() bool { return c.hasResult.Get() || c.hasProfile.Get() }, func() {
@@ -968,9 +1007,9 @@ func (a *app) calibrationCard() {
 				ui.Icon(iconInfo).Style(s.Width(14), s.Height(14), s.TextColor(colorInfoText), s.Shrink(0))
 				ui.Text(func() string {
 					if !a.hosting.Get() || a.peerCount.Get() == 0 {
-						return "Untuk mulai kalibrasi, hubungkan minimal 1 speaker lalu aktifkan mode Sinkron PC + HP."
+						return "Untuk pengukuran otomatis baru, hubungkan minimal 1 speaker lalu aktifkan mode Sinkron PC + HP. Profil tersimpan tetap dapat langsung diterapkan."
 					}
-					return "Untuk mulai kalibrasi, aktifkan mode Sinkron PC + HP terlebih dahulu."
+					return "Untuk pengukuran otomatis baru, aktifkan mode Sinkron PC + HP. Profil tersimpan tetap dapat langsung diterapkan."
 				}).Style(s.FontSize(12), s.TextColor(colorInfoText), s.Grow(1), s.Shrink(1))
 			})
 		})
@@ -1009,7 +1048,7 @@ func (a *app) calibrationCard() {
 				})
 				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 					ui.Show(func() bool { return c.hasProfile.Get() && !c.hasResult.Get() }, func() {
-						ui.Button("Terapkan profil").Style(secondaryBtnStyle()).Disabled(func() bool { return !canCalibrate() }).OnClick(a.applySavedProfile)
+						ui.Button("Terapkan profil").Style(secondaryBtnStyle()).OnClick(a.applySavedProfile)
 					})
 					ui.Show(func() bool { return c.hasResult.Get() || c.hasProfile.Get() }, func() {
 						ui.Button("Ekspor JSON").Style(secondaryBtnStyle()).OnClick(a.exportCalibrationResult)
