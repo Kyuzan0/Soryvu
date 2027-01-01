@@ -4,6 +4,8 @@
 
 ## Rencana
 
+**Selesai · v0.6.4** — Perbaikan alur kalibrasi (auto-apply profil cocok, pemulihan trim peer akurat via `initialPeerActive`, rollback `saveStoreWithRollback()`, validasi `profileMatchesActive()`, recovery `.corrupt-*`) dan manajemen **Profil Kalibrasi Tersimpan** multi-profil (`LastProfileID`, pilih/simpan/perbarui/hapus) di halaman **Pengaturan** (PR #21).
+
 **Selesai · v0.6.3** — Menggabungkan #17 (urutan speaker deterministik), #18 (cleanup updater non-rekursif), #20 (`Host LAN` sebagai halaman awal, badge `PLAY`, `preview_test.go`), aset SVG `e200ebe`, slider **Volume monitor PC**, perbaikan keamanan #19 (token reconnect 192-bit terbitan host, hash SHA-256, TTL tetap 24 jam, tombol **Lupakan**, `JoinWithOptions` + `reconnect.json`), dan migrasi aman #14 (`scripts/soryvu-installer.nsi` tanpa eksekusi biner `%LOCALAPPDATA%` sebagai admin, cek reparse point, verifikasi penghapusan sebelum bersihkan `HKCU`).
 
 **Selesai · v0.6.2 (lokal, Unreleased)** — 20 ikon baru, integrasi desktop dan Android, galeri 54 ikon di assets/images/icons.svg dan ZIP lokal build/Soryvu-assets.zip. Belum dipublikasikan.

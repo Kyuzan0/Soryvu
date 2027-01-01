@@ -630,18 +630,7 @@ func (a *app) settingsPage() {
 		sliderRow("Volume salinan", a.level, 0, 1, func() string { return fmt.Sprintf("%.0f%%", a.level.Get()*100) })
 	})
 
-	card(func() {
-		sectionLabel("PROFIL KALIBRASI TERSIMPAN")
-		settingsRow("Cadangan & impor profil", "Kelola file profil kalibrasi dan kanal speaker meskipun mode Sinkron belum aktif.", func() {
-			ui.Button("Impor JSON").Style(secondaryBtnStyle()).OnClick(a.importCalibrationProfile)
-			ui.Show(func() bool { return a.cal.hasResult.Get() || a.cal.hasProfile.Get() }, func() {
-				ui.Button("Ekspor JSON").Style(secondaryBtnStyle()).OnClick(a.exportCalibrationResult)
-			})
-			if a.cal.storePath != "" {
-				ui.Button("Buka folder").Style(secondaryBtnStyle()).OnClick(a.openCalibrationFolder)
-			}
-		})
-	})
+	a.savedProfilesCard()
 
 	card(func() {
 		sectionLabel("PEMBARUAN APLIKASI")
