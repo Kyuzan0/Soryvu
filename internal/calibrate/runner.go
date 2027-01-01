@@ -143,10 +143,12 @@ func Run(ctx context.Context, driver HostDriver, cfg Config) (*Result, error) {
 		cfg.VerifyRounds = 3
 	}
 	if cfg.TurnMS <= 0 {
-		cfg.TurnMS = 450
+		// Accommodate SharedLead (160 ms) + high-latency Bluetooth/wireless outputs
+		// (e.g. XFW-M18 ~300-400 ms) + 40 ms chirp + mic capture buffer.
+		cfg.TurnMS = 750
 	}
 	if cfg.GuardMS < 0 {
-		cfg.GuardMS = 200
+		cfg.GuardMS = 250
 	}
 	if cfg.WarmupMS <= 0 {
 		cfg.WarmupMS = 2500
@@ -265,7 +267,9 @@ func Run(ctx context.Context, driver HostDriver, cfg Config) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	vRec, err := recordPass(ctx, driver, cfg, vTurns, chirpPCM, 600, nil)
+	// Give remote peers 1.2 s so their 500 ms heartbeat always applies CalCommand
+	// and settles before the first verification chirp plays.
+	vRec, err := recordPass(ctx, driver, cfg, vTurns, chirpPCM, 1200, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -275,6 +279,49 @@ func Run(ctx context.Context, driver HostDriver, cfg Config) (*Result, error) {
 		return nil, err
 	}
 	res.Verified = verified
+
+	// One optional closed-loop fine-tune when residual error exceeds 5 ms
+	// (e.g. Bluetooth output buffer shifting slightly between passes).
+	if worstRelative(verified) > 5.0 {
+		report("Menyesuaikan sisa selisih dan memverifikasi ulang…")
+		refinedLat := make(map[string]float64, len(verified))
+		for k, v := range verified {
+			// True baseline latency at trim=0 is measured_relative - applied_trim.
+			refinedLat[k] = v.RelativeMS - float64(plan.TrimsMS[k])
+		}
+		if rPlan, rErr := SolveTrims(refinedLat, bounds); rErr == nil {
+			for _, tg := range cfg.Targets {
+				driver.SetTrim(tg.Key, sessionID, rPlan.TrimsMS[tg.Key], 30*time.Second)
+			}
+			if rRec, rErr := recordPass(ctx, driver, cfg, vTurns, chirpPCM, 1200, nil); rErr == nil {
+				if rVer, rErr := AnalyzeRecording(rRec, ref, Rate, vTurns, min(cfg.VerifyRounds, 3)); rErr == nil {
+					if worstRelative(rVer) < worstRelative(verified) {
+						plan = rPlan
+						verified = rVer
+						res.TrimsMS = plan.TrimsMS
+						res.Verified = verified
+						res.TargetMS = plan.TargetMS
+						res.MaxTrimMS = plan.MaxTrimMS
+						res.EffectiveLatencyMS = SharedLeadMS + max(0, plan.MaxTrimMS)
+						res.LipSyncWarning = res.EffectiveLatencyMS >= LipSyncWarnMS
+						for key, trim := range plan.TrimsMS {
+							pid := byKey[key].ProfileID
+							if pid == "" {
+								pid = key
+							}
+							res.ProfileTrimsMS[pid] = trim
+						}
+					} else {
+						// Revert to the better first verification trims.
+						for _, tg := range cfg.Targets {
+							driver.SetTrim(tg.Key, sessionID, res.TrimsMS[tg.Key], 30*time.Second)
+						}
+					}
+				}
+				rRec = nil
+			}
+		}
+	}
 
 	baseWorst := worstRelative(baseline)
 	verWorst := worstRelative(verified)

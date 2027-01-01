@@ -40,6 +40,8 @@
 
 ## Verifikasi
 
+- Uji fisik Auto Calibration v0.6.0 (`XFW-M18`, 2 HP Android, `Microphone (Realtek(R) Audio)`) — putaran 1 gagal (`0/5` pulsa PC) karena `TurnMS 450 ms` lebih pendek dari `SharedLead 160 ms + XFW-M18 ~324 ms + chirp 40 ms`. Setelah `TurnMS` dinaikkan ke `750 ms` (`GuardMS 250 ms`), kalibrasi berhasil akurat `< 1 ms`: PC (`XFW-M18`) `-80 ms` (`Uji +0.0 ms`), HP 1 `Awal -228.3 ms` → `+148 ms` (`Uji +0.4 ms`), HP 2 `Awal -219.7 ms` → `+140 ms` (`Uji +0.9 ms`). Di `PC -80 ms` terdengar *bredet-bredet* (headroom tinggal ~5 ms sebelum clamp `at`); jernih di `-75 ms` dan `0 ms`. Batas bawah solver otomatis PC diamankan ke **`-50 ms`** (~30 ms margin jitter). Label `localhost` di Android diperbaiki via `getprop ro.product.model` + fallback IP di desktop.
+
 - Rencana v0.6.0 — git check-ignore mengonfirmasi dokumen lokal. npm run verify lulus setelah dua alat ukur sementara dengan fungsi main terpisah dipindahkan ke build/_audio_probes/. Belum ada implementasi kalibrasi otomatis.
 
 - Uji kelima Realtek 14,90 detik tanpa berkas audio. Puncak berulang di 610,4–611,9 ms pada 13 pulsa. Puncak agregat 610,9 dan 618,9 ms, jarak 8 ms tanpa atribusi perangkat. Pola 60,8 ms tak terlihat lagi. Asumsi PC −80 dan HP +148 ms belum dikonfirmasi. Tunggu uji dengar.

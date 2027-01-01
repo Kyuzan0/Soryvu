@@ -88,3 +88,24 @@ func TestRunEndToEndWithSliceBackend(t *testing.T) {
 		t.Fatalf("unexpected rollback on success: %+v", driver.reverted)
 	}
 }
+
+func TestClosedLoopRefinementMath(t *testing.T) {
+	// Reproduce screenshot run: trims {-50, +96, +90} produced residuals {0, -18.0, -18.3}.
+	prev := map[string]int{"PC": -50, "HP1": 96, "HP2": 90}
+	res := map[string]float64{"PC": 0, "HP1": -18.0, "HP2": -18.3}
+	refined := make(map[string]float64, len(prev))
+	for k, r := range res {
+		refined[k] = r - float64(prev[k])
+	}
+	plan, err := SolveTrims(refined, map[string]Bounds{
+		"PC":  {MinMS: -50, MaxMS: 350},
+		"HP1": {MinMS: -10, MaxMS: 350},
+		"HP2": {MinMS: -10, MaxMS: 350},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.TrimsMS["PC"] != -50 || plan.TrimsMS["HP1"] != 114 || plan.TrimsMS["HP2"] != 108 {
+		t.Fatalf("unexpected refined trims: %+v, want PC=-50 HP1=114 HP2=108", plan.TrimsMS)
+	}
+}
