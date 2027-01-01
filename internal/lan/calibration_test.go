@@ -141,3 +141,21 @@ func TestReceiverEffectiveDelayAndExpiry(t *testing.T) {
 		t.Fatalf("cleared delay = %d, want 20", got)
 	}
 }
+
+func TestActivePeersDeterministicOrder(t *testing.T) {
+	h := New()
+	now := time.Now()
+	h.peers["k3"] = &Peer{Code: "c3", IP: "192.168.2.102", Name: "Redmi Note 5", allowed: true, seen: now}
+	h.peers["k1"] = &Peer{Code: "c1", IP: "192.168.2.115", Name: "I2216", allowed: true, seen: now}
+	h.peers["k2"] = &Peer{Code: "c2", IP: "192.168.2.110", Name: "I2216", allowed: true, seen: now}
+
+	for i := 0; i < 20; i++ {
+		peers := h.ActivePeers()
+		if len(peers) != 3 {
+			t.Fatalf("len = %d, want 3", len(peers))
+		}
+		if peers[0].Code != "c2" || peers[1].Code != "c1" || peers[2].Code != "c3" {
+			t.Fatalf("iter %d: unexpected order [%s, %s, %s]", i, peers[0].Code, peers[1].Code, peers[2].Code)
+		}
+	}
+}
