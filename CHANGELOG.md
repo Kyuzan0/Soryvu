@@ -8,6 +8,38 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.6.6] - 2027-01-02
+
+### Added
+
+- **Single-instance desktop:** `mygo.App.RequestSingleInstanceLock()` dan `OnSecondInstance` mencegah `Soryvu.exe` dibuka lebih dari satu kali dan otomatis memulihkan/memfokuskan jendela utama yang sudah berjalan.
+
+### Changed
+
+- **Penerapan profil tanpa mode Sinkron PC + HP:** tombol **Terapkan** / **Terapkan profil** kini selalu aktif kapan saja — menyiapkan koreksi PC, menyimpan kanal L/R ke `devices.json`, dan langsung mengirim trim + kanal ke speaker aktif bila Host LAN berjalan.
+- Kartu **Profil Kalibrasi Tersimpan** di **Pengaturan** kini menampilkan `infoBar` status agar hasil klik **Terapkan** langsung terlihat.
+
+### Fixed
+
+- Klik ikon tray dan menu `"Buka Soryvu"` kini memulihkan jendela yang *minimized* (`bringWindowToFront`).
+- Ticker desktop saat *minimized* kini di-*throttle* ke ~500 ms (bukan berhenti total) agar deteksi error audio, putus koneksi, selesai track, dan status tray tetap akurat.
+- `selectCalibrationProfile()` kini memakai `saveStoreWithRollback()` bila penulisan ke disk gagal.
+
+### Added
+
+- **Single-instance desktop:** `mygo.App.RequestSingleInstanceLock()` dan `OnSecondInstance` mencegah `Soryvu.exe` dibuka lebih dari satu kali dan otomatis memulihkan/memfokuskan jendela utama yang sudah berjalan.
+
+### Changed
+
+- **Penerapan profil tanpa mode Sinkron PC + HP:** tombol **Terapkan** / **Terapkan profil** kini selalu aktif kapan saja — menyiapkan koreksi PC, menyimpan kanal L/R ke `devices.json`, dan langsung mengirim trim + kanal ke speaker aktif bila Host LAN berjalan.
+- Kartu **Profil Kalibrasi Tersimpan** di **Pengaturan** kini menampilkan `infoBar` status agar hasil klik **Terapkan** langsung terlihat.
+
+### Fixed
+
+- Klik ikon tray dan menu `"Buka Soryvu"` kini memulihkan jendela yang *minimized* (`bringWindowToFront`).
+- Ticker desktop saat *minimized* kini di-*throttle* ke ~500 ms (bukan berhenti total) agar deteksi error audio, putus koneksi, selesai track, dan status tray tetap akurat.
+- `selectCalibrationProfile()` kini memakai `saveStoreWithRollback()` bila penulisan ke disk gagal.
+
 ## [0.6.5] - 2027-01-02
 
 ### Added

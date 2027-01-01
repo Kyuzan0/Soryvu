@@ -496,13 +496,30 @@ func (a *app) view() {
 	a.confirm.Dialogs()
 }
 
-func main() { run(nil) }
+func bringWindowToFront(w *mygo.Window) {
+	if w == nil {
+		return
+	}
+	if w.IsMinimized() {
+		w.Restore()
+	}
+	w.Show()
+	w.Focus()
+}
+
+func main() {
+	if !mygo.App.RequestSingleInstanceLock() {
+		return
+	}
+	run(nil)
+}
 
 func run(ready func(*mygo.Window)) {
 	a := newApp()
 	mygo.App.OnWindowAllClosed(func() { mygo.App.Quit() })
 	done := make(chan struct{})
 	defer close(done)
+	var offSecond func()
 	mygo.App.WhenReady(func() {
 		a.updates.Start(func() bool { return a.playing || a.h != nil || a.r != nil || a.mirror != nil })
 		window := mygo.NewWindow(mygo.WindowOptions{
@@ -517,6 +534,9 @@ func run(ready func(*mygo.Window)) {
 			StateKey:        "main",
 			Content:         ui.View(a.view),
 		})
+		offSecond = mygo.App.OnSecondInstance(func([]string, string) {
+			mygo.RunOnMain(func() { bringWindowToFront(window) })
+		})
 		a.setupTray(window)
 		if ready != nil {
 			ready(window)
@@ -524,12 +544,16 @@ func run(ready func(*mygo.Window)) {
 		go func() {
 			ticker := time.NewTicker(125 * time.Millisecond)
 			defer ticker.Stop()
+			ticks := 0
 			for {
 				select {
 				case <-done:
 					return
 				case <-ticker.C:
-					if window.IsMinimized() {
+					ticks++
+					// Throttle while minimized to ~500 ms so capture errors,
+					// disconnects, track completion, and tray state stay current.
+					if window.IsMinimized() && ticks%4 != 0 {
 						continue
 					}
 					mygo.RunOnMain(func() {
@@ -543,6 +567,9 @@ func run(ready func(*mygo.Window)) {
 	defer a.updates.Stop()
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
+	}
+	if offSecond != nil {
+		offSecond()
 	}
 	if a.tray != nil {
 		a.tray.Destroy()
