@@ -174,7 +174,7 @@ func (h *Host) ActivePeers() []PeerInfo {
 			CanCalibrate: p.CanCalibrate,
 			Channel:      p.Channel & 3,
 		}
-		if p.cal != nil && !p.cal.Clear {
+		if p.cal != nil && !p.cal.Clear && p.cal.Session != "" {
 			if p.cal.ExpiresMS == 0 || time.Now().UnixMilli() < p.cal.ExpiresMS {
 				info.CalTrimMS = p.cal.TrimMS
 				info.CalActive = true
@@ -240,10 +240,9 @@ func (h *Host) ClearAllCalibrations() {
 	}
 }
 
-func (h *Host) handleCalHello(w http.ResponseWriter, r *http.Request, peer *Peer) {
+func (h *Host) handleCalHello(w http.ResponseWriter, r *http.Request, key string, peer *Peer) {
 	var hello CalHello
 	if err := json.NewDecoder(io.LimitReader(r.Body, 2048)).Decode(&hello); err != nil {
-		h.mu.Unlock()
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
@@ -258,6 +257,13 @@ func (h *Host) handleCalHello(w http.ResponseWriter, r *http.Request, peer *Peer
 	}
 	if len(route) > 128 {
 		route = route[:128]
+	}
+	// The session may have ended while the client was sending its metadata.
+	h.mu.Lock()
+	if h.peers[key] != peer || time.Since(peer.seen) > 12*time.Second {
+		h.mu.Unlock()
+		w.WriteHeader(http.StatusForbidden)
+		return
 	}
 	if id != "" {
 		peer.InstallID = id

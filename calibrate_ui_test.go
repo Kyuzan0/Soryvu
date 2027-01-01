@@ -94,7 +94,7 @@ func TestRevertTrimRestoresActivePeer(t *testing.T) {
 	// Peer previously had an active calibration trim of +148 ms.
 	a.cal.initialPeerActive = map[string]bool{j.Code: true}
 	a.cal.initialTrims = map[string]int{j.Code: 148}
-	hostCalDriver{a: a}.RevertTrim(j.Code, 148)
+	a.newCalDriver().RevertTrim(j.Code, 148)
 	peers := a.h.ActivePeers()
 	if len(peers) != 1 || !peers[0].CalActive || peers[0].CalTrimMS != 148 {
 		t.Fatalf("expected restored peer trim +148 ms, got %+v", peers)
@@ -102,7 +102,7 @@ func TestRevertTrimRestoresActivePeer(t *testing.T) {
 
 	// Inactive peer before calibration is cleared on RevertTrim.
 	a.cal.initialPeerActive[j.Code] = false
-	hostCalDriver{a: a}.RevertTrim(j.Code, 0)
+	a.newCalDriver().RevertTrim(j.Code, 0)
 	peers = a.h.ActivePeers()
 	if len(peers) != 1 || peers[0].CalActive {
 		t.Fatalf("expected cleared calibration for previously inactive peer, got %+v", peers)

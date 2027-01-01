@@ -8,6 +8,13 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan ve
 
 ## [Unreleased]
 
+### Fixed
+
+- Tab Speaker tidak lagi menyimpan ulang kanal saat dibuka. Perangkat kembali ke daftar offline setelah host diputus, dan kegagalan simpan ditampilkan.
+- Pembacaan metadata LAN dan pemeriksaan berkala keluaran audio tidak lagi menahan antarmuka. Penghentian audio tidak menunggu pembersihan driver tanpa batas.
+- Pisahkan kalibrasi tiap sesi, pertahankan pilihan Pulihkan, cegah penyimpanan hasil yang ditolak, dan cocokkan ulang profil saat perangkat tersambung kembali.
+- Sinkronkan indikator kanal dan trim, batasi pulsa uji ke speaker tujuan, validasi kanal impor, serta pertahankan volume default Android jika preferensi belum lengkap.
+
 ## [0.6.6] - 2027-01-02
 
 ### Added

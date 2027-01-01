@@ -33,7 +33,7 @@ func loadMobilePrefs(path string) mobilePrefs {
 	if err != nil {
 		return p
 	}
-	var raw mobilePrefs
+	raw := p
 	if json.Unmarshal(data, &raw) != nil {
 		return p
 	}

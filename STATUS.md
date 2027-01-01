@@ -4,6 +4,12 @@
 
 ## Rencana
 
+**Berjalan · Stabilitas v0.6.7** — Implementasi lokal di fix/desktop-stability-v067 untuk 16 kasus audit. Build uji di build/stability-test masih bernomor 0.6.6. Validasi fisik dua HP dan race detector masih terbuka. Belum ada pemasangan atau publikasi.
+
+**Selesai · Audit logika v0.6.6** — docs/AUDIT-LOGIC-v066.md dan docs/logic-regression-v066.patch berisi 12 skenario bermasalah dan satu kontrol. Perbaikan dan tes ada di branch stabilitas.
+
+**Selesai · Audit desktop v0.6.6** — Hang Speaker direproduksi pada kanal offline non-Stereo. Laporan dan patch uji lokal di docs/AUDIT-DESKTOP-v066.md dan docs/desktop-hang-v066.patch. Regresi ditutup oleh tes UI dan jendela Windows di branch stabilitas.
+
 **Selesai · v0.6.6** — Penerapan profil langsung tanpa mode Sinkron PC + HP (menyiapkan koreksi PC, menyimpan kanal ke `devices.json`, mengirim ke speaker aktif, `infoBar` di kartu Pengaturan), single-instance desktop (`RequestSingleInstanceLock` + `OnSecondInstance`), restore jendela minimized dari tray, throttle ticker ~500 ms saat minimized, dan rollback `selectCalibrationProfile()`.
 
 **Selesai · v0.6.5** — Registri perangkat tersimpan (`internal/devices`, `devices.json`, alias & kanal default offline di tab **Speaker**), identitas & reconnect store desktop **Speaker LAN**, persistensi preferensi lokal Android (`mobile-prefs.json`), perbaikan `SwapChannels()` sync metadata trusted, dan kartu **Kalibrasi Otomatis** selalu tampil di luar mode Sinkron dengan info syarat speaker tersambung.
@@ -54,6 +60,14 @@
 
 ## Verifikasi
 
+- npm run verify, git diff --check, tes jendela Windows native dan tiga putaran regresi akhir lulus. MyGo Windows x64 portabel (ZIP berisi EXE dan icon.png) serta Android ARM64 debug berhasil dibangun. apksigner verify dan aapt2 mengonfirmasi APK 606. Belum uji dengar atau koneksi dua HP dengan build baru.
+
+- Stabilitas — tes audit desktop dan logika tiga putaran, jendela Windows dengan dua kartu offline non-Stereo, go test -count=1 ./... dan go vet ./... lulus. ThreadSanitizer Windows gagal mengalokasikan memori sebelum tes -race dimulai (error 87), termasuk percobaan ulang dengan alamat dasar linker eksplisit.
+
+- Audit logika — go test -count=1 ./... baseline lulus. Overlay TestLogic tiga kali menghasilkan 12 kegagalan konsisten dan satu kontrol lulus per putaran. go vet overlay dan git apply --check lulus. Tanpa uji fisik.
+
+- Audit v0.6.6 — npm run verify baseline lulus. Tes tambahan gagal pada loop Watch, status sesudah disconnect, tulis saat membuka tab dan rollback kanal. Overlay lulus delapan kombinasi kanal/host, go test ./... dengan overlay, tes audit dua kali, go vet desktop dan git apply --check. Belum uji native dengan dua HP.
+
 - Review v0.6.3 lokal — npm run verify, go vet ./..., TestPreview dengan SORYVU_PREVIEW=1, TestDefaultLandingPageAndSidebar dan build MyGo Windows serta Android debug lulus (versi masih 0.6.2). TestPreview semula gagal karena Host LAN menjadi halaman awal. Tes -race untuk internal/lan dan internal/update terhambat ThreadSanitizer Windows error 87 saat alokasi memori, termasuk uji serial. Linker internal tidak mendukung runtime/race. Belum uji fisik atau migrasi installer.
 
 - Aset — go run ./tools/assets, pratinjau 54 ikon MyGo, XML galeri dan 70 entri ZIP diperiksa. Build MyGo Windows dan Android debug lulus. npm run verify dan go vet ./... lulus setelah kunci Gradle dilepas. Belum diuji di perangkat fisik.
@@ -96,6 +110,6 @@
 
 ## Langkah berikutnya
 
-- Pisahkan perbaikan #18 dan #20 untuk dikirim ke branch masing-masing setelah izin. Pertahankan ikon e200ebe sebagai perubahan terpisah. #14 perlu migrasi tanpa menjalankan program per pengguna sebagai admin. #19 perlu bukti otorisasi terpisah, pencabutan akses, TTL tetap dan inisialisasi identitas sebelum join.
+- Uji build stabilitas di PC dan dua HP dengan kanal non-Stereo, putus-sambung, pergantian mode, pembatalan kalibrasi dan Pulihkan. Ulangi race detector pada lingkungan kompatibel.
 
 - Uji fisik `Siarkan sistem` dan `Sinkron PC + HP` pada `v0.5.4` (Desktop + Android), lalu catat hasil `calibrate.exe` bila tersedia.

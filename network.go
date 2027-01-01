@@ -115,7 +115,22 @@ func (a *app) setRxLine(kind, msg string) {
 
 func (a *app) endLive() {
 	if a.cal != nil {
-		a.cal.stop()
+		c := a.cal
+		c.stop()
+		if c.driver != nil {
+			c.driver.detach()
+			c.driver = nil
+			c.running.Set(false)
+			if ms, ok := c.initialTrims[lan.CalTargetPC]; ok {
+				a.monitorDelay.Set(float64(ms))
+			}
+			c.setStatus("info", "Kalibrasi dihentikan bersama siaran.")
+		}
+		c.autoAppliedKey = ""
+		c.lastCheck = time.Time{}
+		c.manualOverride = false
+		c.result = nil
+		c.hasResult.Set(false)
 	}
 	if a.monitor != nil && a.h != nil {
 		// Clear Sinkron PC+HP calibration trims on phones so switching to
@@ -141,6 +156,7 @@ func (a *app) disconnect() {
 		a.h.Close()
 		a.h = nil
 	}
+	a.syncSpeakers()
 	if a.r != nil {
 		a.r.Close()
 		a.r = nil
@@ -627,7 +643,7 @@ func (a *app) settingsPage() {
 				return a.outputChoices
 			}).Label("Speaker WAV tambahan").Style(s.MinWidth(220))
 			ui.Watch(func() string { return a.device.Get() }, func(v, prev string) {
-				if v != prev {
+				if v != prev && !(a.extra == nil && v == outputDisabledLabel) && !(a.extra != nil && a.extra.Name == v) {
 					a.applyOutputByName(v)
 				}
 			})

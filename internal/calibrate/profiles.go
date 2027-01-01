@@ -61,6 +61,11 @@ func (p Profile) DisplayName() string {
 
 // Validate checks that a profile has safe bounds and required identifiers.
 func (p Profile) Validate() error {
+	for _, ch := range p.Channels {
+		if ch < 0 || ch > 3 {
+			return fmt.Errorf("%w: kanal speaker di luar rentang 0..3", ErrInvalidProfile)
+		}
+	}
 	if p.PCOutputID == "" {
 		return fmt.Errorf("%w: pcOutputId kosong", ErrInvalidProfile)
 	}

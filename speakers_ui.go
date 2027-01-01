@@ -28,6 +28,7 @@ type speakerEntry struct {
 type speakersUI struct {
 	ver        *ui.Signal[int]
 	offlineVer *ui.Signal[int]
+	saveError  *ui.Signal[string]
 	pcCh       *ui.Signal[int]
 	peerSigs   map[string]*ui.Signal[int]
 	offChSigs  map[string]*ui.Signal[int]
@@ -48,6 +49,7 @@ func newSpeakersUI() *speakersUI {
 	return &speakersUI{
 		ver:        ui.NewSignal(0),
 		offlineVer: ui.NewSignal(0),
+		saveError:  ui.NewSignal(""),
 		pcCh:       ui.NewSignal(0),
 		peerSigs:   make(map[string]*ui.Signal[int]),
 		offChSigs:  make(map[string]*ui.Signal[int]),
@@ -105,8 +107,10 @@ func (su *speakersUI) saveStoreWithRollback(mutate func()) error {
 	if su.storePath != "" {
 		if err := su.store.Save(su.storePath); err != nil {
 			su.store.Devices = backup
+			su.saveError.Set("Gagal menyimpan perubahan perangkat. Periksa izin penyimpanan.")
 			return err
 		}
+		su.saveError.Set("")
 	}
 	return nil
 }
@@ -275,7 +279,11 @@ func (a *app) syncSpeakers() {
 		})
 	}
 	if dirty && su.storePath != "" {
-		_ = su.store.Save(su.storePath)
+		if err := su.store.Save(su.storePath); err != nil {
+			su.saveError.Set("Riwayat perangkat belum tersimpan. Periksa izin penyimpanan.")
+		} else {
+			su.saveError.Set("")
+		}
 		su.offlineVer.Set(su.offlineVer.Peek() + 1)
 	}
 	for code := range su.peerSigs {
@@ -341,6 +349,9 @@ func (a *app) setOfflineDeviceChannel(id string, ch int) {
 	if err := su.saveStoreWithRollback(func() {
 		su.store.SetChannel(id, ch)
 	}); err != nil {
+		if saved, ok := su.store.Get(id); ok {
+			su.offlineChSig(id, saved.LastChannel)
+		}
 		a.setLine("error", "Gagal menyimpan kanal default: "+err.Error())
 		return
 	}
@@ -386,14 +397,18 @@ func (a *app) swapSpeakerChannels() {
 	}
 	if a.h.SwapChannels() > 0 {
 		if a.speakers != nil && a.speakers.store != nil {
-			_ = a.speakers.saveStoreWithRollback(func() {
+			if err := a.speakers.saveStoreWithRollback(func() {
 				a.speakers.store.SetChannel(devices.PCDeviceID, a.h.LocalChannel())
 				for _, p := range a.h.ActivePeers() {
 					if len(p.InstallID) >= 16 {
 						a.speakers.store.SetChannel(p.InstallID, p.Channel)
 					}
 				}
-			})
+			}); err != nil {
+				a.syncSpeakers()
+				a.setLine("warning", "Kanal ditukar untuk sesi ini, tetapi belum tersimpan.")
+				return
+			}
 		}
 		a.syncSpeakers()
 		a.setLine("success", "Kanal speaker Kiri dan Kanan berhasil ditukar.")
@@ -402,6 +417,9 @@ func (a *app) swapSpeakerChannels() {
 
 func (a *app) speakersPage() {
 	pageHeader(iconPair, "Speaker", "Kelola perangkat aktif, kanal Kiri / Kanan, dan riwayat perangkat tersimpan.", nil)
+	ui.Show(func() bool { return a.speakers.saveError.Get() != "" }, func() {
+		ui.Text(func() string { return a.speakers.saveError.Get() }).Style(s.TextColor(colorWarnText), s.FontSize(13))
+	})
 
 	ui.Show(func() bool { return !a.hosting.Get() }, func() {
 		card(func() {
@@ -488,8 +506,9 @@ func (a *app) speakersPage() {
 						}
 						if e.chEditable {
 							ui.Segmented(sig, lan.Channels[:]...).Label("Kanal " + e.name)
-							ui.Watch(func() int { return sig.Get() }, func(v, prev int) {
-								if v != prev {
+							// Watch runs once on mount with a zero previous value.
+							ui.Watch(func() int { return sig.Get() }, func(v, _ int) {
+								if v != e.channel {
 									a.setSpeakerChannel(e, v)
 								}
 							})
@@ -549,8 +568,9 @@ func (a *app) speakersPage() {
 						ui.Text("Kanal default").Style(s.FontSize(12), s.TextColor(colorTextMuted))
 						chSig := a.speakers.offlineChSig(d.ID, d.LastChannel)
 						ui.Segmented(chSig, lan.Channels[:]...).Label("Kanal default " + d.DisplayName())
-						ui.Watch(func() int { return chSig.Get() }, func(v, prev int) {
-							if v != prev {
+						// Writing rebuilds this card, so compare to the saved snapshot.
+						ui.Watch(func() int { return chSig.Get() }, func(v, _ int) {
+							if v != d.LastChannel {
 								a.setOfflineDeviceChannel(d.ID, v)
 							}
 						})

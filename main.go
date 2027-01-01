@@ -514,7 +514,7 @@ func main() {
 	run(nil)
 }
 
-func run(ready func(*mygo.Window)) {
+func run(ready func(*mygo.Window, *app)) {
 	a := newApp()
 	mygo.App.OnWindowAllClosed(func() { mygo.App.Quit() })
 	done := make(chan struct{})
@@ -539,7 +539,7 @@ func run(ready func(*mygo.Window)) {
 		})
 		a.setupTray(window)
 		if ready != nil {
-			ready(window)
+			ready(window, a)
 		}
 		go func() {
 			ticker := time.NewTicker(125 * time.Millisecond)
