@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -27,25 +28,59 @@ type calUI struct {
 	micVer     *ui.Signal[int]
 	micDevices []calibrate.MicDevice
 
-	running      *ui.Signal[bool]
-	status       *ui.Signal[string]
-	statusKind   *ui.Signal[string]
-	hasResult    *ui.Signal[bool]
-	profileSaved *ui.Signal[bool]
-	hasProfile   *ui.Signal[bool]
-	needsConfirm *ui.Signal[bool]
-	lipSyncWarn  *ui.Signal[bool]
-	effectiveMS  *ui.Signal[int]
-	manualNote   *ui.Signal[string]
-	rows         *ui.Signal[*[]calRow]
+	running           *ui.Signal[bool]
+	status            *ui.Signal[string]
+	statusKind        *ui.Signal[string]
+	hasResult         *ui.Signal[bool]
+	profileSaved      *ui.Signal[bool]
+	hasProfile        *ui.Signal[bool]
+	needsConfirm      *ui.Signal[bool]
+	lipSyncWarn       *ui.Signal[bool]
+	effectiveMS       *ui.Signal[int]
+	manualNote        *ui.Signal[string]
+	rows              *ui.Signal[*[]calRow]
+	profileName       *ui.Signal[string]
+	selectedLabel     *ui.Signal[string]
+	profileVer        *ui.Signal[int]
+	activeProfileInfo *ui.Signal[string]
 
-	cancel       context.CancelFunc
-	result       *calibrate.Result
-	initialTrims map[string]int
-	savedProfile *calibrate.Profile
-	store        *calibrate.ProfileStore
-	storePath    string
-	lastCheck    time.Time
+	cancel            context.CancelFunc
+	result            *calibrate.Result
+	initialTrims      map[string]int
+	initialPeerActive map[string]bool
+	savedProfile      *calibrate.Profile
+	store             *calibrate.ProfileStore
+	storePath         string
+	labelToID         map[string]string
+	autoAppliedKey    string
+	lastCheck         time.Time
+}
+
+func profileChoiceLabel(p calibrate.Profile) string {
+	return p.DisplayName() + " [" + p.ID[:min(6, len(p.ID))] + "]"
+}
+
+func formatProfileSummary(p *calibrate.Profile) string {
+	if p == nil {
+		return "Belum ada profil kalibrasi tersimpan."
+	}
+	peers := len(p.TrimsMS)
+	if _, hasPC := p.TrimsMS[calibrate.DefaultPCID]; hasPC && peers > 0 {
+		peers--
+	}
+	ts := p.UpdatedAt
+	if ts.IsZero() {
+		ts = p.VerifiedAt
+	}
+	when := "—"
+	if !ts.IsZero() {
+		when = ts.Local().Format("02 Jan 15:04")
+	}
+	pc := p.PCOutputName
+	if pc == "" {
+		pc = p.PCOutputID
+	}
+	return fmt.Sprintf("%s · %d speaker · diperbarui %s", pc, peers, when)
 }
 
 func newCalUI() *calUI {
@@ -54,11 +89,11 @@ func newCalUI() *calUI {
 	initStatus := "Jeda musik sumber, letakkan mikrofon di posisi dengar, lalu klik Mulai kalibrasi."
 	initKind := "info"
 	if path != "" {
-		if loaded, err := calibrate.LoadProfiles(path); err == nil {
-			store = loaded
-		} else {
+		var warn string
+		store, warn = calibrate.LoadProfilesSafe(path)
+		if warn != "" {
 			initKind = "warning"
-			initStatus = "Profil tersimpan gagal dibaca: " + err.Error()
+			initStatus = warn
 		}
 	}
 	mics, _ := calibrate.ListPhysicalMicrophones()
@@ -72,24 +107,79 @@ func newCalUI() *calUI {
 	if micName == "Tidak ada mikrofon fisik" && len(mics) > 0 {
 		micName = mics[0].Name
 	}
-	return &calUI{
-		micName:      ui.NewSignal(micName),
-		micVer:       ui.NewSignal(0),
-		micDevices:   mics,
-		running:      ui.NewSignal(false),
-		status:       ui.NewSignal(initStatus),
-		statusKind:   ui.NewSignal(initKind),
-		hasResult:    ui.NewSignal(false),
-		profileSaved: ui.NewSignal(false),
-		hasProfile:   ui.NewSignal(false),
-		needsConfirm: ui.NewSignal(false),
-		lipSyncWarn:  ui.NewSignal(false),
-		effectiveMS:  ui.NewSignal(calibrate.SharedLeadMS),
-		manualNote:   ui.NewSignal(""),
-		rows:         ui.NewSignal(new([]calRow)),
-		store:        store,
-		storePath:    path,
+	c := &calUI{
+		micName:           ui.NewSignal(micName),
+		micVer:            ui.NewSignal(0),
+		micDevices:        mics,
+		running:           ui.NewSignal(false),
+		status:            ui.NewSignal(initStatus),
+		statusKind:        ui.NewSignal(initKind),
+		hasResult:         ui.NewSignal(false),
+		profileSaved:      ui.NewSignal(false),
+		hasProfile:        ui.NewSignal(false),
+		needsConfirm:      ui.NewSignal(false),
+		lipSyncWarn:       ui.NewSignal(false),
+		effectiveMS:       ui.NewSignal(calibrate.SharedLeadMS),
+		manualNote:        ui.NewSignal(""),
+		rows:              ui.NewSignal(new([]calRow)),
+		profileName:       ui.NewSignal(""),
+		selectedLabel:     ui.NewSignal(""),
+		profileVer:        ui.NewSignal(0),
+		activeProfileInfo: ui.NewSignal("Belum ada profil kalibrasi tersimpan."),
+		store:             store,
+		storePath:         path,
+		labelToID:         make(map[string]string),
 	}
+	c.syncProfileState(initKind == "warning")
+	return c
+}
+
+func (c *calUI) syncProfileState(preserveStatus bool) {
+	clear(c.labelToID)
+	if c.store == nil || len(c.store.Profiles) == 0 {
+		c.savedProfile = nil
+		c.hasProfile.Set(false)
+		c.needsConfirm.Set(false)
+		c.selectedLabel.Set("")
+		c.profileName.Set("")
+		c.activeProfileInfo.Set("Belum ada profil kalibrasi tersimpan.")
+		c.profileVer.Set(c.profileVer.Peek() + 1)
+		return
+	}
+	for _, p := range c.store.Profiles {
+		c.labelToID[profileChoiceLabel(p)] = p.ID
+	}
+	last, ok := c.store.LastProfile()
+	if !ok {
+		c.savedProfile = nil
+		c.hasProfile.Set(false)
+		c.needsConfirm.Set(false)
+		c.selectedLabel.Set("")
+		c.activeProfileInfo.Set("Belum ada profil kalibrasi tersimpan.")
+		c.profileVer.Set(c.profileVer.Peek() + 1)
+		return
+	}
+	c.savedProfile = last
+	c.hasProfile.Set(true)
+	c.needsConfirm.Set(last.NeedsConfirm)
+	c.selectedLabel.Set(profileChoiceLabel(*last))
+	c.profileName.Set(last.Name)
+	c.activeProfileInfo.Set(formatProfileSummary(last))
+	c.profileVer.Set(c.profileVer.Peek() + 1)
+	if !preserveStatus {
+		c.setStatus("info", "Profil terakhir dimuat: "+last.DisplayName())
+	}
+}
+
+func (c *calUI) profileChoices() []string {
+	if c.store == nil || len(c.store.Profiles) == 0 {
+		return []string{"(Belum ada profil)"}
+	}
+	out := make([]string, 0, len(c.store.Profiles))
+	for _, p := range c.store.Profiles {
+		out = append(out, profileChoiceLabel(p))
+	}
+	return out
 }
 
 func (c *calUI) setStatus(kind, msg string) {
@@ -201,8 +291,54 @@ func (d hostCalDriver) RevertTrim(targetKey string, initialTrimMS int) {
 		return
 	}
 	if d.a.h != nil {
+		if d.a.cal != nil && d.a.cal.initialPeerActive[targetKey] {
+			d.a.h.SetPeerCalibration(targetKey, "restore", initialTrimMS, 0)
+			return
+		}
 		d.a.h.ClearPeerCalibration(targetKey)
 	}
+}
+
+func (c *calUI) saveStoreWithRollback(mutate func()) error {
+	if c.store == nil {
+		return nil
+	}
+	backup := make([]calibrate.Profile, len(c.store.Profiles))
+	copy(backup, c.store.Profiles)
+	prevLast := c.store.LastProfileID
+	mutate()
+	if c.storePath != "" {
+		if err := c.store.Save(c.storePath); err != nil {
+			c.store.Profiles = backup
+			c.store.LastProfileID = prevLast
+			return err
+		}
+	}
+	return nil
+}
+
+func profileMatchesActive(prof calibrate.Profile, outDevID string, peers []lan.PeerInfo) bool {
+	if prof.PCOutputID == "" || outDevID == "" || prof.PCOutputID != outDevID || len(peers) == 0 {
+		return false
+	}
+	expected := 0
+	for k := range prof.TrimsMS {
+		if k != calibrate.DefaultPCID {
+			expected++
+		}
+	}
+	if expected != len(peers) {
+		return false
+	}
+	for _, p := range peers {
+		if p.InstallID == "" {
+			return false
+		}
+		if _, ok := prof.TrimsMS[p.InstallID]; !ok {
+			return false
+		}
+	}
+	return true
 }
 
 func (a *app) checkSavedCalibrationProfile() {
@@ -220,32 +356,65 @@ func (a *app) checkSavedCalibrationProfile() {
 	}
 	peers := a.h.ActivePeers()
 	if len(peers) == 0 {
-		c.hasProfile.Set(false)
-		c.needsConfirm.Set(false)
-		c.savedProfile = nil
+		c.autoAppliedKey = ""
 		return
 	}
 	peerIDs := make([]string, 0, len(peers))
 	for _, p := range peers {
 		if p.InstallID == "" {
-			// Cannot match profile safely without stable install ID.
-			c.hasProfile.Set(false)
-			c.needsConfirm.Set(false)
-			c.savedProfile = nil
 			return
 		}
 		peerIDs = append(peerIDs, p.InstallID)
 	}
+	sort.Strings(peerIDs)
 	prof, ok := c.store.Match(outDev.ID, "shared", calibrate.Rate, peerIDs)
 	if !ok {
-		c.hasProfile.Set(false)
-		c.needsConfirm.Set(false)
-		c.savedProfile = nil
+		return
+	}
+	matchKey := prof.ID + "|" + strings.Join(peerIDs, ",")
+	if matchKey == c.autoAppliedKey {
 		return
 	}
 	c.savedProfile = prof
 	c.hasProfile.Set(true)
 	c.needsConfirm.Set(prof.NeedsConfirm)
+	c.selectedLabel.Set(profileChoiceLabel(*prof))
+	c.activeProfileInfo.Set(formatProfileSummary(prof))
+	c.autoAppliedKey = matchKey
+	if !prof.NeedsConfirm {
+		a.applySavedProfile()
+	}
+}
+
+func (a *app) selectCalibrationProfile(label string) {
+	c := a.cal
+	if c.store == nil {
+		return
+	}
+	id, ok := c.labelToID[label]
+	if !ok {
+		return
+	}
+	if c.savedProfile != nil && c.savedProfile.ID == id {
+		return
+	}
+	if !c.store.SetLastProfile(id) {
+		return
+	}
+	if c.storePath != "" {
+		if err := c.store.Save(c.storePath); err != nil {
+			c.setStatus("error", "Gagal menyimpan pilihan profil: "+err.Error())
+			return
+		}
+	}
+	c.autoAppliedKey = ""
+	c.syncProfileState(true)
+	if c.savedProfile != nil {
+		c.setStatus("info", "Profil aktif diganti ke "+c.savedProfile.DisplayName())
+	}
+	if a.h != nil && a.monitorOn.Peek() {
+		a.checkSavedCalibrationProfile()
+	}
 }
 
 func (a *app) applySavedProfile() {
@@ -254,24 +423,45 @@ func (a *app) applySavedProfile() {
 		return
 	}
 	prof := c.savedProfile
-	if pcTrim, ok := prof.TrimsMS[calibrate.DefaultPCID]; ok {
-		a.monitorDelay.Set(float64(pcTrim))
-		if a.monitor != nil {
-			a.monitor.Delay(pcTrim)
+	if c.store != nil && c.store.LastProfileID != prof.ID {
+		_ = c.saveStoreWithRollback(func() {
+			c.store.SetLastProfile(prof.ID)
+		})
+	}
+	outMismatch := false
+	if outDev, err := calibrate.SystemOutputDevice(); err == nil && outDev.ID != "" && prof.PCOutputID != "" && outDev.ID != prof.PCOutputID {
+		outMismatch = true
+	}
+	if !outMismatch {
+		if pcTrim, ok := prof.TrimsMS[calibrate.DefaultPCID]; ok {
+			a.monitorDelay.Set(float64(pcTrim))
+			if a.monitor != nil {
+				a.monitor.Delay(pcTrim)
+			}
 		}
 	}
+	expectedPeers := 0
+	for k := range prof.TrimsMS {
+		if k != calibrate.DefaultPCID {
+			expectedPeers++
+		}
+	}
+	appliedPeers := 0
 	maxTrim := 0
 	for _, p := range a.h.ActivePeers() {
 		if trim, ok := prof.TrimsMS[p.InstallID]; ok && p.CanCalibrate {
 			a.h.SetPeerCalibration(p.Code, prof.ID, trim, 0)
+			appliedPeers++
 			if trim > maxTrim {
 				maxTrim = trim
 			}
 		}
 	}
 	if prof.Channels != nil {
-		if pcCh, ok := prof.Channels[calibrate.DefaultPCID]; ok {
-			a.h.SetLocalChannel(pcCh)
+		if !outMismatch {
+			if pcCh, ok := prof.Channels[calibrate.DefaultPCID]; ok {
+				a.h.SetLocalChannel(pcCh)
+			}
 		}
 		for _, p := range a.h.ActivePeers() {
 			if ch, ok := prof.Channels[p.InstallID]; ok {
@@ -284,7 +474,15 @@ func (a *app) applySavedProfile() {
 	c.effectiveMS.Set(eff)
 	c.lipSyncWarn.Set(eff >= calibrate.LipSyncWarnMS)
 	c.needsConfirm.Set(false)
-	c.setStatus("success", "Profil kalibrasi diterapkan ke PC dan speaker yang mendukung.")
+	if outMismatch {
+		c.setStatus("warning", "Output PC berbeda dengan profil \""+prof.DisplayName()+"\". Trim PC dilewati.")
+		return
+	}
+	if appliedPeers < expectedPeers {
+		c.setStatus("warning", fmt.Sprintf("Profil \"%s\" diterapkan sebagian (%d/%d speaker cocok).", prof.DisplayName(), appliedPeers, expectedPeers))
+		return
+	}
+	c.setStatus("success", "Profil \""+prof.DisplayName()+"\" diterapkan ke PC dan speaker.")
 }
 
 func (a *app) startCalibration() {
@@ -309,6 +507,7 @@ func (a *app) startCalibration() {
 	}
 
 	initial := map[string]int{lan.CalTargetPC: int(a.monitorDelay.Peek())}
+	initialActive := make(map[string]bool, len(peers))
 	targets := []calibrate.Target{{
 		Key:       lan.CalTargetPC,
 		ProfileID: calibrate.DefaultPCID,
@@ -329,7 +528,12 @@ func (a *app) startCalibration() {
 		if pid == "" {
 			pid = p.Code
 		}
-		initial[p.Code] = 0
+		prevTrim := 0
+		if p.CalActive {
+			prevTrim = p.CalTrimMS
+		}
+		initial[p.Code] = prevTrim
+		initialActive[p.Code] = p.CalActive
 		targets = append(targets, calibrate.Target{
 			Key:          p.Code,
 			ProfileID:    pid,
@@ -337,10 +541,11 @@ func (a *app) startCalibration() {
 			RouteID:      p.RouteID,
 			Bounds:       calibrate.Bounds{MinMS: -10, MaxMS: 350},
 			CanAutoApply: p.CanCalibrate,
-			InitialTrim:  0,
+			InitialTrim:  prevTrim,
 		})
 	}
 	c.initialTrims = initial
+	c.initialPeerActive = initialActive
 	c.hasResult.Set(false)
 	c.profileSaved.Set(false)
 	c.manualNote.Set("")
@@ -425,6 +630,7 @@ func (a *app) buildProfileFromResult(res *calibrate.Result) calibrate.Profile {
 		}
 	}
 	return calibrate.Profile{
+		Name:         strings.TrimSpace(a.cal.profileName.Peek()),
 		PCOutputID:   pcID,
 		PCOutputName: pcName,
 		Mode:         "shared",
@@ -435,6 +641,7 @@ func (a *app) buildProfileFromResult(res *calibrate.Result) calibrate.Profile {
 		RouteIDs:     res.RouteIDs,
 		LastErrorMS:  lastErr,
 		VerifiedAt:   time.Now(),
+		UpdatedAt:    time.Now(),
 		NeedsConfirm: res.NeedsRouteConfirm,
 	}
 }
@@ -450,12 +657,25 @@ func (a *app) saveCalibrationProfile() {
 		c.setStatus("error", "Profil tidak valid: "+err.Error())
 		return
 	}
-	saved := c.store.Upsert(prof)
-	if err := c.store.Save(c.storePath); err != nil {
+	var saved calibrate.Profile
+	err := c.saveStoreWithRollback(func() {
+		if prof.Name != "" {
+			saved = c.store.SaveNamed(prof)
+		} else {
+			saved = c.store.Upsert(prof)
+		}
+	})
+	if err != nil {
 		c.setStatus("error", "Gagal menyimpan profil: "+err.Error())
 		return
 	}
-	// Promote temporary peer trims to persistent session trims.
+	// Ensure PC and peer trims are applied persistently.
+	if pcTrim, ok := res.TrimsMS[lan.CalTargetPC]; ok {
+		a.monitorDelay.Set(float64(pcTrim))
+		if a.monitor != nil {
+			a.monitor.Delay(pcTrim)
+		}
+	}
 	if a.h != nil {
 		for _, p := range a.h.ActivePeers() {
 			if trim, ok := res.TrimsMS[p.Code]; ok && p.CanCalibrate {
@@ -463,11 +683,67 @@ func (a *app) saveCalibrationProfile() {
 			}
 		}
 	}
-	c.savedProfile = &saved
-	c.hasProfile.Set(true)
+	c.autoAppliedKey = ""
 	c.profileSaved.Set(true)
-	c.needsConfirm.Set(false)
-	c.setStatus("success", "Profil disimpan ke "+filepath.Base(c.storePath))
+	c.syncProfileState(true)
+	c.setStatus("success", "Profil \""+saved.DisplayName()+"\" disimpan ke "+filepath.Base(c.storePath))
+}
+
+func (a *app) updateSelectedCalibrationProfile() {
+	c := a.cal
+	if c.savedProfile == nil || c.store == nil || c.storePath == "" {
+		return
+	}
+	prof := *c.savedProfile
+	if name := strings.TrimSpace(c.profileName.Peek()); name != "" {
+		prof.Name = name
+	}
+	hwSkipped := false
+	if a.h != nil && a.monitorOn.Peek() {
+		outDev, _ := calibrate.SystemOutputDevice()
+		peers := a.h.ActivePeers()
+		if profileMatchesActive(prof, outDev.ID, peers) {
+			nextTrims := make(map[string]int, len(prof.TrimsMS))
+			for k, v := range prof.TrimsMS {
+				nextTrims[k] = v
+			}
+			nextChannels := make(map[string]int, len(prof.Channels))
+			for k, v := range prof.Channels {
+				nextChannels[k] = v
+			}
+			nextTrims[calibrate.DefaultPCID] = int(a.monitorDelay.Peek())
+			nextChannels[calibrate.DefaultPCID] = a.h.LocalChannel()
+			for _, p := range peers {
+				if p.CalActive {
+					nextTrims[p.InstallID] = p.CalTrimMS
+				}
+				nextChannels[p.InstallID] = p.Channel
+			}
+			prof.TrimsMS = nextTrims
+			prof.Channels = nextChannels
+		} else {
+			hwSkipped = true
+		}
+	}
+	prof.UpdatedAt = time.Now()
+	if err := prof.Validate(); err != nil {
+		c.setStatus("error", "Profil tidak valid: "+err.Error())
+		return
+	}
+	var saved calibrate.Profile
+	if err := c.saveStoreWithRollback(func() {
+		saved = c.store.SaveNamed(prof)
+	}); err != nil {
+		c.setStatus("error", "Gagal memperbarui profil: "+err.Error())
+		return
+	}
+	c.autoAppliedKey = ""
+	c.syncProfileState(true)
+	if hwSkipped {
+		c.setStatus("warning", "Nama profil diperbarui, tetapi trim/kanal tidak diubah karena perangkat aktif tidak cocok.")
+		return
+	}
+	c.setStatus("success", "Profil \""+saved.DisplayName()+"\" diperbarui.")
 }
 
 func (a *app) openCalibrationFolder() {
@@ -549,22 +825,24 @@ func (a *app) importCalibrationProfile() {
 	if len(paths) == 0 {
 		return
 	}
-	prof, err := calibrate.ImportProfile(paths[0])
+	profs, err := calibrate.ImportProfiles(paths[0])
 	if err != nil {
 		c.setStatus("error", "Gagal mengimpor profil: "+err.Error())
 		return
 	}
-	saved := c.store.Upsert(prof)
-	if err := c.store.Save(c.storePath); err != nil {
+	if err := c.saveStoreWithRollback(func() {
+		for _, prof := range profs {
+			c.store.Upsert(prof)
+		}
+	}); err != nil {
 		c.setStatus("error", "Gagal menyimpan profil impor: "+err.Error())
 		return
 	}
-	c.savedProfile = &saved
-	c.hasProfile.Set(true)
-	c.needsConfirm.Set(saved.NeedsConfirm)
 	c.hasResult.Set(false)
 	c.profileSaved.Set(true)
-	c.setStatus("success", "Profil diimpor dan disimpan ke "+filepath.Base(c.storePath))
+	c.autoAppliedKey = ""
+	c.syncProfileState(true)
+	c.setStatus("success", fmt.Sprintf("%d profil diimpor dan disimpan ke %s", len(profs), filepath.Base(c.storePath)))
 }
 
 func (a *app) restoreCalibration() {
@@ -584,8 +862,17 @@ func (a *app) restoreCalibration() {
 		}
 	}
 	if a.h != nil {
-		a.h.ClearAllCalibrations()
+		for _, p := range a.h.ActivePeers() {
+			if c.initialPeerActive[p.Code] {
+				a.h.SetPeerCalibration(p.Code, "restore", c.initialTrims[p.Code], 0)
+			} else {
+				a.h.ClearPeerCalibration(p.Code)
+			}
+		}
 	}
+	c.effectiveMS.Set(calibrate.SharedLeadMS)
+	c.lipSyncWarn.Set(false)
+	c.autoAppliedKey = ""
 	c.hasResult.Set(false)
 	c.profileSaved.Set(false)
 	c.setStatus("info", "Koreksi dipulihkan ke nilai awal.")
@@ -597,22 +884,75 @@ func (a *app) deleteCalibrationProfile() {
 		return
 	}
 	backup := append([]calibrate.Profile(nil), c.store.Profiles...)
+	prevLast := c.store.LastProfileID
 	c.store.Delete(c.savedProfile.ID)
 	if c.storePath != "" {
 		if err := c.store.Save(c.storePath); err != nil {
 			c.store.Profiles = backup
+			c.store.LastProfileID = prevLast
 			c.setStatus("error", "Gagal menghapus profil dari disk: "+err.Error())
 			return
 		}
 	}
-	c.savedProfile = nil
-	c.hasProfile.Set(false)
+	c.autoAppliedKey = ""
 	c.profileSaved.Set(false)
-	c.needsConfirm.Set(false)
 	if a.h != nil {
 		a.h.ClearAllCalibrations()
 	}
+	c.syncProfileState(true)
 	c.setStatus("info", "Profil kalibrasi dihapus dari disk.")
+}
+
+// savedProfilesCard renders the saved profile manager inside Settings.
+func (a *app) savedProfilesCard() {
+	c := a.cal
+	card(func() {
+		sectionLabel("PROFIL KALIBRASI TERSIMPAN")
+		settingsRow("Profil aktif", "Profil terakhir otomatis dimuat saat startup dan diterapkan bila perangkat cocok.", func() {
+			ui.Select(c.selectedLabel, func() []string {
+				_ = c.profileVer.Get()
+				return c.profileChoices()
+			}).Label("Profil kalibrasi").Disabled(func() bool { return !c.hasProfile.Get() }).Style(s.MinWidth(220))
+			ui.Watch(func() string { return c.selectedLabel.Get() }, func(v, prev string) {
+				if v != prev && v != "" {
+					a.selectCalibrationProfile(v)
+				}
+			})
+		})
+		ui.Text(func() string { return c.activeProfileInfo.Get() }).Style(s.FontSize(12), s.TextColor(colorTextMuted))
+		ui.Show(c.hasProfile, func() {
+			dividerLine()
+			settingsRow("Nama profil", "Ubah nama atau simpan ulang trim & kanal speaker saat ini ke profil aktif.", func() {
+				ui.TextInput(c.profileName).Label("Nama profil").Placeholder("mis. Musik, Ruang Tamu").Style(s.MinWidth(180))
+				ui.Button("Perbarui").Style(secondaryBtnStyle()).OnClick(a.updateSelectedCalibrationProfile)
+			})
+		})
+		dividerLine()
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Show(c.hasProfile, func() {
+				ui.Button("Terapkan").Style(primaryBtnStyle()).Disabled(func() bool { return !a.monitorOn.Get() }).OnClick(a.applySavedProfile)
+			})
+			ui.Button("Impor JSON").Style(secondaryBtnStyle()).OnClick(a.importCalibrationProfile)
+			ui.Show(func() bool { return c.hasResult.Get() || c.hasProfile.Get() }, func() {
+				ui.Button("Ekspor JSON").Style(secondaryBtnStyle()).OnClick(a.exportCalibrationResult)
+			})
+			if c.storePath != "" {
+				ui.Button("Buka folder").Style(secondaryBtnStyle()).OnClick(a.openCalibrationFolder)
+			}
+			ui.Spacer()
+			ui.Show(c.hasProfile, func() {
+				ui.Button("Hapus").Style(dangerBtnStyle()).OnClick(func() {
+					a.confirm.ask(
+						"Hapus profil kalibrasi?",
+						"Profil terpilih akan dihapus permanen dari komputer ini.",
+						"Hapus",
+						true,
+						a.deleteCalibrationProfile,
+					)
+				})
+			})
+		})
+	})
 }
 
 func (a *app) calibrationCard() {
@@ -657,7 +997,7 @@ func (a *app) calibrationCard() {
 						})
 					})
 					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-						ui.Show(func() bool { return c.hasProfile.Get() && c.needsConfirm.Get() && !c.hasResult.Get() }, func() {
+						ui.Show(func() bool { return c.hasProfile.Get() && !c.hasResult.Get() }, func() {
 							ui.Button("Terapkan profil").Style(secondaryBtnStyle()).OnClick(a.applySavedProfile)
 						})
 						ui.Show(func() bool { return c.hasResult.Get() || c.hasProfile.Get() }, func() {
