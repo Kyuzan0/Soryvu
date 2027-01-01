@@ -79,7 +79,7 @@ func (h *Host) StartCapture(local *Receiver) (func(), <-chan error, error) {
 		defer close(closed)
 		defer cancel()
 		defer rec.Close()
-		var monitor playback
+		monitor := playback{localMonitor: true}
 		defer monitor.close()
 		reader := rec.PCM16Reader(ctx)
 		b := make([]byte, LiveBytes)

@@ -33,7 +33,8 @@ type network struct {
 	pending                                                 lan.Peer
 	addr, link, line, lineKind, request, remote, mode       *ui.Signal[string]
 	channel                                                 *ui.Signal[int]
-	delay                                                   *ui.Signal[float64]
+	delay, monitorDelay                                     *ui.Signal[float64]
+	monitorOn                                               *ui.Signal[bool]
 	start                                                   time.Time
 }
 
@@ -81,6 +82,8 @@ func networkUI() *network {
 		remote:        str(""),
 		mode:          str("AUDIO LOKAL"),
 		delay:         ui.NewSignal(0.0),
+		monitorDelay:  ui.NewSignal(0.0),
+		monitorOn:     ui.NewSignal(false),
 	}
 }
 
@@ -94,6 +97,7 @@ func (a *app) endLive() {
 		a.end()
 		a.liveOn.Set(false)
 		a.monitor = nil
+		a.monitorOn.Set(false)
 		a.end = nil
 		a.done = nil
 	}
@@ -194,6 +198,7 @@ func (a *app) broadcast(syncPC bool) {
 	if syncPC {
 		local = &lan.Receiver{}
 		local.Volume(int(a.volume.Peek() * 100))
+		local.Delay(int(a.monitorDelay.Peek()))
 	}
 	end, done, e := a.h.StartCapture(local)
 	if e != nil {
@@ -205,6 +210,7 @@ func (a *app) broadcast(syncPC bool) {
 		return
 	}
 	a.monitor = local
+	a.monitorOn.Set(local != nil)
 	a.liveOn.Set(true)
 	a.end = end
 	a.done = done
@@ -457,6 +463,15 @@ func (a *app) hostPage() {
 				if e := exec.Command("explorer.exe", "ms-settings:apps-volume").Start(); e != nil {
 					a.setLine("error", "Buka pengaturan suara Windows secara manual.")
 				}
+			})
+		})
+		ui.Show(a.monitorOn, func() {
+			sliderRow("Koreksi PC", a.monitorDelay, -80, 350, func() string {
+				return fmt.Sprintf("%+d ms", int(a.monitorDelay.Get()))
+			})
+			settingsRow("Sesuaikan waktu speaker PC", "PC terlambat? Pilih nilai negatif. PC terlalu awal? Pilih nilai positif.", func() {
+				ui.Button("−40 ms").Style(secondaryBtnStyle()).OnClick(func() { a.monitorDelay.Set(-40) })
+				ui.Button("Reset 0 ms").Style(secondaryBtnStyle()).OnClick(func() { a.monitorDelay.Set(0) })
 			})
 		})
 	})

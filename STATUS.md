@@ -4,7 +4,11 @@
 
 ## Rencana
 
-**Berjalan · Issue #7 (PR siap di `fix/audio-sync-heartbeat-v0.5.5`)** — Menghapus double-counting `+40 ms` pada `t.follow()` di `internal/lan/playback.go` dan memisahkan loop heartbeat HTTP `500 ms` di `internal/lan/receiver.go` ke goroutine terpisah (`clockShift`/`lastData` atomik). Menunggu review/merge PR dan uji dengar di Android 15 (`I2216`).
+**Direncanakan · v0.6.0 Kalibrasi otomatis** — Rencana lokal di docs/planning/AUTO-CALIBRATION.md. Pengguna mendengar suara lebih menyatu pada uji kelima. Selisih puncak 8 ms belum teratribusi per speaker. Mulai dari pengujian sintetis dan pengukuran bergiliran, minta persetujuan sebelum mengubah protokol.
+
+**Berjalan · Uji sinkron v0.5.5** — Volume Soryvu 0 membisukan PC saja. PC terdengar terlambat. Build uji build/signed-trim-test terbuka dengan koreksi lokal −80 hingga +350 ms. Bandingkan 0 dan −40 ms dengan koreksi HP nol. Publikasi ditahan, bangun dan tanda tangani ulang paket Windows setelah uji dengar.
+
+**Selesai · Issue #7 / PR #8 (`da75163`)** — Menghapus double-counting `+40 ms` pada `t.follow()` di `internal/lan/playback.go` dan memisahkan loop heartbeat HTTP `500 ms` di `internal/lan/receiver.go` ke goroutine terpisah (`clockShift`/`lastData` atomik). Paket lokal v0.5.5 bertanda tangan selesai dibangun. Hasil dengar dengan dua HP lebih baik, tetapi mode cepat masih terdengar terpisah dari PC. Publikasi ditunda.
 
 **Selesai · Audit kualitas suara v0.5.4** — Laporan lokal di docs/AUDIO-QUALITY.md. Pengukuran akustik nyata masih terbuka.
 
@@ -22,15 +26,43 @@
 
 ## Progres
 
+**Selesai · Review lokal [PR #8](https://github.com/Kyuzan0/Soryvu/pull/8) · kandidat v0.5.5** — Pada 518405c, tes follow tetap hijau saat playback.go lama digunakan. Tes pemanggil diperkuat di c572731. Uji akustik Android masih terbuka.
+
 - **Validasi fisik lintas perangkat** masih terbuka: pengukuran akustik 10 menit dengan `calibrate.exe`, pemutaran layar terkunci Android 30 menit, USB ADB, dan Bluetooth PAN.
 - **Implementasi S01–S10 & M01–M05** sudah tersedia pada rilis publik `v0.5.4` (iOS dikecualikan dari rencana).
 
 ## Kendala
 
+- v0.5.5 — Pengguna mendengar suara PC dan kedua HP masih terpisah saat Siarkan sistem. Jalur PC langsung mendahului jadwal receiver. VB-CABLE terdeteksi aktif. Uji pembanding Sinkron PC + HP diperlukan. Jangan terbitkan sampai hasil dengar diterima.
+
 - Pengujian otomatis `go test -race ./...` di host Windows ini terkendala inisialisasi ThreadSanitizer (`error code: 87`).
 - Pengukuran fisik 2 perangkat nyata tetap memerlukan perangkat Android fisik & perekam stereo.
 
 ## Verifikasi
+
+- Rencana v0.6.0 — git check-ignore mengonfirmasi dokumen lokal. npm run verify lulus setelah dua alat ukur sementara dengan fungsi main terpisah dipindahkan ke build/_audio_probes/. Belum ada implementasi kalibrasi otomatis.
+
+- Uji kelima Realtek 14,90 detik tanpa berkas audio. Puncak berulang di 610,4–611,9 ms pada 13 pulsa. Puncak agregat 610,9 dan 618,9 ms, jarak 8 ms tanpa atribusi perangkat. Pola 60,8 ms tak terlihat lagi. Asumsi PC −80 dan HP +148 ms belum dikonfirmasi. Tunggu uji dengar.
+
+- Uji keempat Realtek 14,91 detik tanpa berkas audio. Puncak agregat 596,4 dan 657,2 ms, jarak 60,8 ms. Jika PC −60 dan HP +108 ms, perubahan +20,5 ms mendukung PC terlambat. Uji berikutnya PC −80 dan kedua HP +148 ms. Belum terukur per HP.
+
+- Uji ketiga, PC −80 ms dan kedua HP +108 ms menurut pengguna. Realtek 14,91 detik, 13 pulsa, tanpa berkas audio. Dua puncak agregat 589,8 dan 630,1 ms (selisih 40,3 ms), terlihat bersama pada pulsa 1, 12 dan 13. Belum diketahui perangkat mana yang lebih awal. Uji pembeda dengan hanya mengubah koreksi PC menjadi −60 ms.
+
+- Uji kedua, PC 0%, dua HP aktif, 14,91 detik tanpa berkas audio. Puncak dominan sekitar 497 ms, puncak lemah sekitar 514 ms. Jarak 188 ms hilang, mendukung dugaan PC terlambat. Selisih 17 ms belum teratribusi. Konfirmasi trim awal sebelum uji kompensasi.
+
+- Uji akustik Realtek melalui CABLE Input, keluaran Windows XFW-M18. Sampel 14,88 detik di memori, tanpa berkas audio. Dua puncak berulang berselisih sekitar 188 ms pada 12 dari 13 pulsa. Perlu isolasi monitor PC sebelum menetapkan koreksi.
+
+- Koreksi dua arah — TestAdvanceOnlyLocalMonitor dan TestLiveMonitorChangeDuringPlayback lulus 20 kali, npm run verify, go vet ./... dan go tool mygo build lulus. EXE responsif. Selisih akustik belum diukur.
+
+- Perubahan 0 → 80 → 0 ms hampir tidak terasa menurut pengguna. TestLiveMonitorChangeDuringPlayback lulus 20 kali (pergeseran 8 blok di timeline), npm run verify dan go vet ./... lulus. Isolasi keluaran PC lewat Volume pemutar untuk memeriksa kemungkinan jalur langsung.
+
+- Build uji monitor PC — npm run verify, go vet ./..., tes jeda dan kanal lima kali serta go tool mygo build -o build/trim-test lulus. EXE terbuka dan responsif. Validasi akustik menunggu uji pengguna.
+
+- Kandidat v0.5.5 — npm run verify, kit:check:strict, go test -race -count=1 ./internal/lan, build distribusi lokal Windows x64 dan Android ARM64, SHA-256, Ed25519, apksigner dan aapt2 lulus. ADB install -r berhasil pada I2216 (505), EXE baru responsif. AudioFlinger menunjukkan 48 kHz, nol underrun pada lima sampel dan latensi track 101,08 ms. APK yang sama dipasang dan dibuka di Redmi Note 5 (Android 10). AudioFlinger mengonfirmasi kedua track aktif 48 kHz bersamaan dengan 4 koneksi TCP. Sampel Redmi menunjukkan latensi track 154–157 ms, nol underrun. Beda waktu akustik belum diukur.
+
+- Review ulang #8 (c572731) — ekspor bersih lulus gofmt, go test -count=1 ./... dan go vet ./.... Mutasi +40 pada helper terdeteksi 484 vs 480. Saat review ada duplikasi helper di perubahan lokal playback.go di luar PR. Duplikasi dibersihkan sebelum build lokal.
+
+- PR #8 — go test -count=1 ./..., go vet ./..., go test -race -count=1 ./internal/lan lulus. Uji overlay mixer Windows 10,5 detik per target menghasilkan nol frame mixer terlambat dan koreksi 121/954 (110 ms) serta 0/953 (160 ms). Tes heartbeat gagal pada receiver lama dan lulus 5 kali pada PR. gofmt -l menandai internal/lan/sync_test.go.
 
 - Perbaikan Issue #7 (`fix/audio-sync-heartbeat-v0.5.5`) — `go test -v -count=1 -run "TestFollowWithoutDoubleLookaheadStaysNeutral|TestStreamHeartbeatDoesNotBlockFrames|TestClockSlew|TestWarmupClockCollectsSamples" ./internal/lan` dan `go vet ./...` lulus.
 

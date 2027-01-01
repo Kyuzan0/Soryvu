@@ -8,6 +8,12 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.5.5] - 2027-01-01
+
+### Added
+
+- Koreksi waktu speaker PC −80 hingga +350 ms saat `Sinkron PC + HP`, dengan preset `−40 ms` dan reset `0 ms` tanpa menghentikan siaran.
+
 ### Fixed
 
 - Menghapus penghitungan ganda `+40 ms` pada pemanggilan `t.follow(time.Now().UnixMilli()+t.clock, pos)` di `internal/lan/playback.go` agar `advance()` tidak terkunci pada koreksi `484 → 480` terus-menerus (mengurangi treble, pitch -0,83%, dan keterlambatan frame mixer) (Issue #7).

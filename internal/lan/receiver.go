@@ -86,6 +86,7 @@ func Join(ip string) (*Receiver, error) {
 }
 
 type timeline struct {
+	localMonitor    bool
 	live            bool
 	mu              sync.Mutex
 	rate, channels  int
@@ -135,7 +136,13 @@ func (t *timeline) Read(buf []float32) (int, error) {
 	clear(buf)
 	delay := int64(t.receiver.delay.Load())
 	if t.live {
-		delay = max(-10, min(350, delay))
+		minDelay := int64(-10)
+		if t.localMonitor {
+			// SharedLead reserves 160 ms. Leave 80 ms for decoder
+			// lookahead, one capture block and scheduling jitter.
+			minDelay = -80
+		}
+		delay = max(minDelay, min(350, delay))
 	}
 	at := t.next - delay*int64(t.rate)/1000
 	if t.live && delay < 0 && len(t.queue) > 0 {
