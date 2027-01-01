@@ -4,7 +4,7 @@
 
 ## Keputusan UI desktop
 
-Soryvu memakai MyGo Native dengan paket Go `ui` bergaya **WinUI 3 Fluent Dark** (aksen `#53D9B0`, `VibrancyMica`, `TitleBarHidden`, `StateKey: "main"`, **Sidebar** 5 halaman: *Pemutar*, *Host LAN*, *Speaker*, *Speaker LAN*, *Pengaturan*, serta system tray dinamis). Tampilan memanggil layanan sesi melalui API Go. Pemrosesan audio dan jaringan berjalan terpisah dari pembaruan tampilan. Saat jendela diminimalkan, ticker visual dilewati sementara audio tetap berjalan.
+Soryvu memakai MyGo Native dengan paket Go `ui` bergaya **WinUI 3 Fluent Dark** (aksen `#53D9B0`, `VibrancyMica`, `TitleBarHidden`, `StateKey: "main"`, **Sidebar** 5 halaman: *Host LAN*, *Speaker*, *Speaker LAN*, *Pemutar*, *Pengaturan*, serta system tray dinamis). Tampilan memanggil layanan sesi melalui API Go. Pemrosesan audio dan jaringan berjalan terpisah dari pembaruan tampilan. Saat jendela diminimalkan, ticker visual dilewati sementara audio tetap berjalan.
 
 Bandingkan RAM, CPU, waktu buka dan ukuran executable untuk build rilis saat diam, streaming dan diminimalkan. Catat perangkat serta versi build. Angka performa dari diskusi awal hanya perkiraan.
 

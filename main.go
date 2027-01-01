@@ -18,34 +18,38 @@ import (
 type app struct {
 	updates *update.Controller
 	*network
-	tray                     *mygo.Tray
-	trayKey                  string
-	outputError              func() error
-	song                     *audio.Song
-	page, role, statusKind   *ui.Signal[string]
-	navAudioOpen, navSysOpen *ui.Signal[bool]
-	title, status, clock     *ui.Signal[string]
-	volume, progress         *ui.Signal[float64]
-	playing                  bool
-	generation               int
+	tray                   *mygo.Tray
+	trayKey                string
+	outputError            func() error
+	song                   *audio.Song
+	page, role, statusKind *ui.Signal[string]
+	isPlaying              *ui.Signal[bool]
+	title, status, clock   *ui.Signal[string]
+	volume, progress       *ui.Signal[float64]
+	playing                bool
+	generation             int
 }
 
 func newApp() *app {
 	return &app{
-		updates:      update.New(),
-		network:      networkUI(),
-		outputError:  output.Err,
-		page:         ui.NewSignal("player"),
-		role:         ui.NewSignal("local"),
-		statusKind:   ui.NewSignal("info"),
-		navAudioOpen: ui.NewSignal(true),
-		navSysOpen:   ui.NewSignal(true),
-		title:        ui.NewSignal("Pilih rekaman WAV"),
-		status:       ui.NewSignal("PCM 16-bit · Mono atau stereo · Maks. 128 MiB"),
-		clock:        ui.NewSignal("00:00 / 00:00"),
-		volume:       ui.NewSignal(0.5),
-		progress:     ui.NewSignal(-1.0),
+		updates:     update.New(),
+		network:     networkUI(),
+		outputError: output.Err,
+		page:        ui.NewSignal("host"),
+		role:        ui.NewSignal("local"),
+		statusKind:  ui.NewSignal("info"),
+		isPlaying:   ui.NewSignal(false),
+		title:       ui.NewSignal("Pilih rekaman WAV"),
+		status:      ui.NewSignal("PCM 16-bit · Mono atau stereo · Maks. 128 MiB"),
+		clock:       ui.NewSignal("00:00 / 00:00"),
+		volume:      ui.NewSignal(0.5),
+		progress:    ui.NewSignal(-1.0),
 	}
+}
+
+func (a *app) setPlaying(v bool) {
+	a.playing = v
+	a.isPlaying.Set(v)
 }
 
 func (a *app) setStatus(kind, msg string) {
@@ -81,7 +85,7 @@ func (a *app) accept(song *audio.Song, label string, e error) {
 		a.song.Player.Close()
 	}
 	a.song = song
-	a.playing = false
+	a.setPlaying(false)
 	song.Player.SetVolume(a.volume.Peek())
 	if r := []rune(label); len(r) > 36 {
 		label = string(r[:33]) + "…"
@@ -124,7 +128,7 @@ func (a *app) toggle() {
 		a.setStatus("success", "Memutar")
 		a.startMirror(offset)
 	}
-	a.playing = !a.playing
+	a.setPlaying(!a.playing)
 	if !a.playing {
 		a.update()
 	}
@@ -140,7 +144,7 @@ func (a *app) stop() {
 		return
 	}
 	a.song.Player.Stop()
-	a.playing = false
+	a.setPlaying(false)
 	a.setStatus("info", "Berhenti")
 	a.update()
 }
@@ -193,7 +197,7 @@ func (a *app) update() {
 		}
 		p.Pause()
 		a.stopMirror()
-		a.playing = false
+		a.setPlaying(false)
 		a.setStatus("error", "Keluaran tidak tersedia. Periksa speaker Windows.")
 		return
 	}
@@ -201,7 +205,7 @@ func (a *app) update() {
 		if a.h != nil {
 			a.h.Idle()
 		}
-		a.playing = false
+		a.setPlaying(false)
 		a.setStatus("info", "Selesai")
 		a.progress.Set(1)
 		return
@@ -442,8 +446,7 @@ func (a *app) view() {
 				s.Padding(10),
 				s.Gap(4),
 			).Children(func() {
-				ui.Text("Audio").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colorTextCaption), s.PaddingX(10), s.PaddingTop(4), s.PaddingBottom(2))
-				a.navItem("player", iconWave, "Pemutar", nil)
+				ui.Text("Utama").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colorTextCaption), s.PaddingX(10), s.PaddingTop(4), s.PaddingBottom(2))
 				a.navItem("host", iconRadio, "Host LAN", func() {
 					ui.Show(a.hosting, func() {
 						ui.Badge("ON")
@@ -459,7 +462,12 @@ func (a *app) view() {
 						ui.Badge("ON")
 					})
 				})
-				ui.Text("Sistem").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colorTextCaption), s.PaddingX(10), s.PaddingTop(10), s.PaddingBottom(2))
+				ui.Text("Alat & Sistem").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colorTextCaption), s.PaddingX(10), s.PaddingTop(10), s.PaddingBottom(2))
+				a.navItem("player", iconWave, "Pemutar", func() {
+					ui.Show(a.isPlaying, func() {
+						ui.Badge("PLAY")
+					})
+				})
 				a.navItem("settings", iconGear, "Pengaturan", nil)
 			})
 			ui.ScrollView().Style(s.Grow(1), s.Shrink(1), s.Height(s.Fill)).Children(func() {
@@ -467,8 +475,8 @@ func (a *app) view() {
 					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(780), s.Gap(12)).Children(func() {
 						ui.DynamicOn(func() string { return a.page.Get() }, func(p string) {
 							switch p {
-							case "host":
-								a.hostPage()
+							case "player":
+								a.playerPage()
 							case "speakers":
 								a.speakersPage()
 							case "receiver":
@@ -476,7 +484,7 @@ func (a *app) view() {
 							case "settings":
 								a.settingsPage()
 							default:
-								a.playerPage()
+								a.hostPage()
 							}
 						})
 					})
