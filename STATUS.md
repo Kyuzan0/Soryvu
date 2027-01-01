@@ -4,7 +4,7 @@
 
 ## Rencana
 
-- Berjalan · v0.6.6 · Kalibrasi Siarkan sistem dengan acuan PC tetap sudah tersedia di build lokal. Berikutnya uji akustik PC dan dua HP, termasuk saran mode lanjutan bila selisih verifikasi melebihi 10 ms.
+- Berjalan · v0.6.7 · Kalibrasi Siarkan sistem sudah masuk main. Redmi Pad SE tersambung melalui ADB dan paket Soryvu belum terpasang. Uji akustik menunggu APK terpasang di perangkat uji. Pada pemeriksaan desktop terakhir, PC masih menggunakan build dari `build/direct-test`.
 
 **Berjalan · Stabilitas v0.6.7** — Implementasi lokal di fix/desktop-stability-v067 untuk 16 kasus audit. Build uji di build/stability-test masih bernomor 0.6.6. Validasi fisik dua HP dan race detector masih terbuka. Belum ada pemasangan atau publikasi.
 
@@ -61,6 +61,8 @@
 - Pengukuran fisik 2 perangkat nyata tetap memerlukan perangkat Android fisik & perekam stereo.
 
 ## Verifikasi
+
+- ADB · `adb devices -l` mendeteksi Redmi Pad SE (Android 15, ARM64). `pm list packages -u` dan `pm path --user 0 local.soryvu.receiver` tidak menemukan Soryvu. APK lokal v0.6.7 ARM64 tersedia. Uji akustik belum dijalankan.
 
 - Siarkan sistem · `npm run verify` (termasuk `go test ./...` dan `go vet ./...`) dan build MyGo Windows amd64 lulus. Simulasi menguji acuan Windows, pemisahan profil dan pembersihan trim. Uji mikrofon fisik belum dijalankan karena sesi dengar belum dimulai.
 
