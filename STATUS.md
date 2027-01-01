@@ -1,8 +1,10 @@
 # Status — Soryvu
 
-1 Januari 2027 · Rilis publik `v0.6.0` (Windows x64 & Android ARM64)
+1 Januari 2027 · Rilis publik `v0.6.1` (Windows x64 & Android ARM64)
 
 ## Rencana
+
+**Selesai · v0.6.1** — Penyimpanan profil kalibrasi atomik (`fsync` + `rename`), key `lastErrorMs` stabil (`ProfileID`), **Ekspor/Impor JSON**, installer Windows **`C:\Program Files\Soryvu`** (`scripts/soryvu-installer.nsi`, `HKLM` 64-bit, UAC), dan nama Android **`Soryvu`** (PR #13).
 
 **Selesai · v0.6.0** — Kalibrasi otomatis speaker, masking per-peer `/stream`, protokol TLS backward-compatible (`POST /calibrate/hello` + `cal` di `/frame`), modal konfirmasi in-app untuk seluruh tindakan berisiko (Desktop & Mobile), auto-clear trim saat pindah ke `Siarkan sistem`, dan perbaikan label model Android (PR #10, #11, #12).
 

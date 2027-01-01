@@ -8,6 +8,22 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.6.1] - 2027-01-01
+
+### Added
+
+- **Ekspor & Impor JSON hasil kalibrasi** (`calibrate_ui.go`, `internal/calibrate/profiles.go`): tombol **Ekspor JSON** (`mygo.Dialog.Save`, skema `soryvu-calibration-v1`) dan **Impor JSON** (`mygo.Dialog.Open`) dengan validasi penuh (`Profile.Validate()`), batas ukuran 1 MB, serta tampilan path profil lokal (`%APPDATA%\Soryvu\calibration.json`) (PR #13).
+
+### Changed
+
+- **Lokasi instalasi Windows dipindah ke `C:\Program Files\Soryvu`** via skrip NSIS per-machine (`scripts/soryvu-installer.nsi`, `scripts/build-soryvu.ps1`, `HKLM` 64-bit, elevasi UAC, migrasi dari `HKCU` lama tanpa menghapus data `%APPDATA%\Soryvu\`) (PR #13).
+- Nama aplikasi Android disederhanakan menjadi **`Soryvu`** (`slug: soryvu-mobile`) di `mobile/mygo.json` (PR #13).
+
+### Fixed
+
+- Menyelaraskan key `lastErrorMs` pada `calibration.json` menggunakan `ProfileID` stabil (bukan `Code` pairing sementara) dan menangkap `PCOutputID`/`PCOutputName` langsung saat pengukuran (`internal/calibrate/runner.go`, `calibrate_ui.go`) (PR #13).
+- Penulisan disk atomik & durable (`os.CreateTemp` + `fsync` + `Chmod(0600)` + `os.Rename`), rollback state in-memory bila `Save()` gagal saat hapus profil, serta peringatan bila `calibration.json` gagal dibaca saat startup (PR #13).
+
 ## [0.6.0] - 2027-01-01
 
 ### Added
