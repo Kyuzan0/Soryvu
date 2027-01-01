@@ -8,6 +8,8 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.6.7] - 2027-01-02
+
 ### Changed
 
 - Siarkan sistem menjadi mode utama dengan kalibrasi HP terhadap speaker PC. Profil dipisahkan per mode. Sinkron PC + HP tetap tersedia untuk koreksi lanjutan dengan Virtual Cable.
