@@ -202,10 +202,19 @@ func (r *Receiver) listen(ctx context.Context, url string) {
 	client := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{Proxy: nil, TLSClientConfig: pinned(r.pin)}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer client.CloseIdleConnections()
 	var key string
+	r.calMu.Lock()
+	var deviceID string
+	if r.calHello != nil && len(r.calHello.ID) >= minInstallIDLen {
+		deviceID = r.calHello.ID
+	}
+	r.calMu.Unlock()
 	request := func(ctx context.Context, path string, v any) (int, error) {
 		req, _ := http.NewRequestWithContext(ctx, "POST", url+path, nil)
 		req.Header.Set("X-Soryvu", "1")
 		req.Header.Set("X-Session", key)
+		if path == "/join" && deviceID != "" {
+			req.Header.Set("X-Device-Id", deviceID)
+		}
 		res, e := client.Do(req)
 		if e != nil {
 			return 0, e
@@ -216,7 +225,10 @@ func (r *Receiver) listen(ctx context.Context, url string) {
 		}
 		return res.StatusCode, nil
 	}
-	var j struct{ Key, Code string }
+	var j struct {
+		Key, Code string
+		Approved  bool
+	}
 	if code, e := request(ctx, "/join", &j); code != 200 || e != nil || len(j.Key) != 48 || len(j.Code) != 8 {
 		r.setStatus(Disconnected, "Periksa alamat dan sidik jari TLS")
 		return
@@ -228,7 +240,9 @@ func (r *Receiver) listen(ctx context.Context, url string) {
 		request(leaveCtx, "/leave", nil)
 	}()
 	r.sendCalHello(ctx, client, url, key)
-	r.setStatus(AwaitingApproval, "Cocokkan kode "+j.Code+" di host")
+	if !j.Approved {
+		r.setStatus(AwaitingApproval, "Cocokkan kode "+j.Code+" di host")
+	}
 	var player playback
 	reset := player.close
 	defer reset()

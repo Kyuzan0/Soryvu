@@ -248,10 +248,15 @@ func (h *Host) handleCalHello(w http.ResponseWriter, r *http.Request, peer *Peer
 	if len(route) > 128 {
 		route = route[:128]
 	}
-	peer.InstallID = id
+	if id != "" {
+		peer.InstallID = id
+	}
 	peer.Name = name
 	peer.RouteID = route
 	peer.CanCalibrate = hello.SupportsTrim
+	if peer.allowed {
+		h.rememberTrustedLocked(peer, time.Now())
+	}
 	h.mu.Unlock()
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(`{"ok":true}`))

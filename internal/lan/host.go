@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -24,6 +25,16 @@ var page []byte
 const Port = 4318
 const Lead = 800 * time.Millisecond
 const Block = 80 * time.Millisecond
+const TrustTTL = 24 * time.Hour
+const maxTrusted = 32
+const minInstallIDLen = 16
+
+type trustedPeer struct {
+	name      string
+	routeID   string
+	channel   int
+	expiresAt time.Time
+}
 
 type Peer struct {
 	Code, IP     string
@@ -58,6 +69,7 @@ type Host struct {
 	server         *http.Server
 	URL, Pin       string
 	peers          map[string]*Peer
+	trusted        map[string]trustedPeer
 	epoch          int
 	mode           string
 	pcm            []byte
@@ -119,7 +131,14 @@ func Listen(ip string) (*Host, error) {
 	go h.server.Serve(tls.NewListener(l, cfg))
 	return h, nil
 }
-func New() *Host { return &Host{peers: make(map[string]*Peer), mode: "idle", epoch: 1} }
+func New() *Host {
+	return &Host{
+		peers:   make(map[string]*Peer),
+		trusted: make(map[string]trustedPeer),
+		mode:    "idle",
+		epoch:   1,
+	}
+}
 func (h *Host) Close() {
 	h.Hide()
 	if h.server != nil {
@@ -128,6 +147,7 @@ func (h *Host) Close() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	clear(h.peers)
+	clear(h.trusted)
 	h.reset("idle")
 }
 func (h *Host) notify() {
@@ -252,12 +272,58 @@ func (h *Host) frame(now time.Time, epoch, after int) Packet {
 	}
 	return p
 }
+func (h *Host) cleanupTrusted(now time.Time) {
+	for id, tp := range h.trusted {
+		if !now.Before(tp.expiresAt) {
+			delete(h.trusted, id)
+		}
+	}
+}
+func (h *Host) rememberTrustedLocked(p *Peer, now time.Time) {
+	if p == nil || !p.allowed || len(p.InstallID) < minInstallIDLen {
+		return
+	}
+	if h.trusted == nil {
+		h.trusted = make(map[string]trustedPeer)
+	}
+	h.cleanupTrusted(now)
+	if _, exists := h.trusted[p.InstallID]; !exists && len(h.trusted) >= maxTrusted {
+		var oldestID string
+		var oldestExp time.Time
+		for id, tp := range h.trusted {
+			if oldestID == "" || tp.expiresAt.Before(oldestExp) {
+				oldestID = id
+				oldestExp = tp.expiresAt
+			}
+		}
+		if oldestID != "" {
+			delete(h.trusted, oldestID)
+		}
+	}
+	tp := trustedPeer{
+		name:      p.Name,
+		routeID:   p.RouteID,
+		channel:   p.Channel & 3,
+		expiresAt: now.Add(TrustTTL),
+	}
+	if prev, ok := h.trusted[p.InstallID]; ok && tp.name == "" {
+		tp.name = prev.name
+		if tp.routeID == "" {
+			tp.routeID = prev.routeID
+		}
+	}
+	h.trusted[p.InstallID] = tp
+}
 func (h *Host) cleanup(now time.Time) {
 	for key, p := range h.peers {
 		if now.Sub(p.seen) > 12*time.Second {
+			if p.allowed {
+				h.rememberTrustedLocked(p, p.seen)
+			}
 			delete(h.peers, key)
 		}
 	}
+	h.cleanupTrusted(now)
 }
 func (h *Host) Peers() (pending Peer, active int) {
 	h.mu.Lock()
@@ -279,6 +345,7 @@ func (h *Host) Decide(code string, allow bool) {
 		if p.Code == code && !p.allowed {
 			if allow {
 				p.allowed = true
+				h.rememberTrustedLocked(p, time.Now())
 			} else {
 				delete(h.peers, k)
 			}
@@ -310,21 +377,60 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.cleanup(now)
 	w.Header().Set("Content-Type", "application/json")
 	if r.URL.Path == "/join" {
-		pendingPerIP := 0
-		for _, p := range h.peers {
-			if !p.allowed && p.IP == ip {
-				pendingPerIP++
+		installID := strings.TrimSpace(r.Header.Get("X-Device-Id"))
+		if len(installID) < minInstallIDLen || len(installID) > 64 {
+			installID = ""
+		}
+		var tp trustedPeer
+		autoApproved := false
+		if installID != "" && h.trusted != nil {
+			tp, autoApproved = h.trusted[installID]
+		}
+		if autoApproved {
+			for k, p := range h.peers {
+				if p.allowed && p.InstallID == installID {
+					delete(h.peers, k)
+				}
+			}
+		} else {
+			pendingPerIP := 0
+			for _, p := range h.peers {
+				if !p.allowed && p.IP == ip {
+					pendingPerIP++
+				}
+			}
+			if pendingPerIP >= 2 {
+				h.mu.Unlock()
+				w.WriteHeader(429)
+				return
 			}
 		}
-		if len(h.peers) >= 16 || pendingPerIP >= 2 {
+		if len(h.peers) >= 16 {
 			h.mu.Unlock()
 			w.WriteHeader(429)
 			return
 		}
 		key, code := token(24), token(4)
-		h.peers[key] = &Peer{Code: code, IP: ip, seen: now}
+		peer := &Peer{
+			Code:      code,
+			IP:        ip,
+			InstallID: installID,
+			seen:      now,
+			allowed:   autoApproved,
+		}
+		if autoApproved {
+			peer.Name = tp.name
+			peer.RouteID = tp.routeID
+			peer.Channel = tp.channel & 3
+			h.rememberTrustedLocked(peer, now)
+		}
+		h.peers[key] = peer
 		h.mu.Unlock()
-		fmt.Fprintf(w, `{"Key":"%s","Code":"%s"}`, key, code)
+		if autoApproved {
+			fmt.Fprintf(w, `{"Key":"%s","Code":"%s","Approved":true}`, key, code)
+		} else {
+			fmt.Fprintf(w, `{"Key":"%s","Code":"%s"}`, key, code)
+		}
 		return
 	}
 	key := r.Header.Get("X-Session")
@@ -335,6 +441,9 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/leave" {
+		if peer.allowed {
+			h.rememberTrustedLocked(peer, now)
+		}
 		delete(h.peers, key)
 		h.mu.Unlock()
 		w.WriteHeader(204)
