@@ -35,6 +35,9 @@ type Peer struct {
 	cal          *CalCommand
 	seen         time.Time
 	allowed      bool
+	trustKey     [32]byte
+	hasTrust     bool
+	issueToken   string
 }
 type Packet struct {
 	Direct         bool        `json:"-"`
@@ -58,6 +61,7 @@ type Host struct {
 	server         *http.Server
 	URL, Pin       string
 	peers          map[string]*Peer
+	trusted        map[[32]byte]trustedPeer
 	epoch          int
 	mode           string
 	pcm            []byte
@@ -119,7 +123,14 @@ func Listen(ip string) (*Host, error) {
 	go h.server.Serve(tls.NewListener(l, cfg))
 	return h, nil
 }
-func New() *Host { return &Host{peers: make(map[string]*Peer), mode: "idle", epoch: 1} }
+func New() *Host {
+	return &Host{
+		peers:   make(map[string]*Peer),
+		trusted: make(map[[32]byte]trustedPeer),
+		mode:    "idle",
+		epoch:   1,
+	}
+}
 func (h *Host) Close() {
 	h.Hide()
 	if h.server != nil {
@@ -128,6 +139,7 @@ func (h *Host) Close() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	clear(h.peers)
+	clear(h.trusted)
 	h.reset("idle")
 }
 func (h *Host) notify() {
@@ -258,6 +270,7 @@ func (h *Host) cleanup(now time.Time) {
 			delete(h.peers, key)
 		}
 	}
+	h.cleanupTrusted(now)
 }
 func (h *Host) Peers() (pending Peer, active int) {
 	h.mu.Lock()
@@ -279,6 +292,7 @@ func (h *Host) Decide(code string, allow bool) {
 		if p.Code == code && !p.allowed {
 			if allow {
 				p.allowed = true
+				h.grantReconnectLocked(p, time.Now())
 			} else {
 				delete(h.peers, k)
 			}
@@ -310,21 +324,61 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.cleanup(now)
 	w.Header().Set("Content-Type", "application/json")
 	if r.URL.Path == "/join" {
-		pendingPerIP := 0
-		for _, p := range h.peers {
-			if !p.allowed && p.IP == ip {
-				pendingPerIP++
+		var trustKey [32]byte
+		var tp trustedPeer
+		autoApproved := false
+		if digest, ok := hashReconnectToken(r.Header.Get("X-Reconnect-Token")); ok && h.trusted != nil {
+			if entry, exists := h.trusted[digest]; exists && now.Before(entry.expiresAt) {
+				trustKey = digest
+				tp = entry
+				autoApproved = true
 			}
 		}
-		if len(h.peers) >= 16 || pendingPerIP >= 2 {
+		if autoApproved {
+			for k, p := range h.peers {
+				if p.hasTrust && p.trustKey == trustKey {
+					delete(h.peers, k)
+				}
+			}
+		} else {
+			pendingPerIP := 0
+			for _, p := range h.peers {
+				if !p.allowed && p.IP == ip {
+					pendingPerIP++
+				}
+			}
+			if pendingPerIP >= 2 {
+				h.mu.Unlock()
+				w.WriteHeader(429)
+				return
+			}
+		}
+		if len(h.peers) >= 16 {
 			h.mu.Unlock()
 			w.WriteHeader(429)
 			return
 		}
 		key, code := token(24), token(4)
-		h.peers[key] = &Peer{Code: code, IP: ip, seen: now}
+		peer := &Peer{
+			Code:    code,
+			IP:      ip,
+			seen:    now,
+			allowed: autoApproved,
+		}
+		if autoApproved {
+			peer.trustKey = trustKey
+			peer.hasTrust = true
+			peer.Name = tp.name
+			peer.RouteID = tp.routeID
+			peer.Channel = tp.channel & 3
+		}
+		h.peers[key] = peer
 		h.mu.Unlock()
-		fmt.Fprintf(w, `{"Key":"%s","Code":"%s"}`, key, code)
+		if autoApproved {
+			fmt.Fprintf(w, `{"Key":"%s","Code":"%s","Approved":true}`, key, code)
+		} else {
+			fmt.Fprintf(w, `{"Key":"%s","Code":"%s"}`, key, code)
+		}
 		return
 	}
 	key := r.Header.Get("X-Session")
@@ -332,6 +386,10 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if peer == nil || peer.IP != ip {
 		h.mu.Unlock()
 		w.WriteHeader(403)
+		return
+	}
+	if r.URL.Path == "/reconnect/token" {
+		h.handleReconnectToken(w, peer)
 		return
 	}
 	if r.URL.Path == "/leave" {

@@ -63,6 +63,9 @@ var (
 	mIconCross   = assets.Icon("cross")
 	mIconSpeaker = assets.Icon("speaker")
 	mIconRadio   = assets.Icon("radio")
+	mIconLatency = assets.Icon("latency")
+	mIconStereo  = assets.Icon("stereo")
+	mIconLink    = assets.Icon("link")
 )
 
 func mobileTheme() *ui.Theme {
@@ -182,6 +185,7 @@ type mobile struct {
 	confirmLabel                       *ui.Signal[string]
 	confirmAction                      func()
 	installID, deviceName              string
+	reconnect                          *fileReconnectStore
 	userPaused, interrupted, announced bool
 	published                          mygo.PlaybackState
 }
@@ -216,6 +220,9 @@ func loadOrCreateDeviceIdentity() (id, name string) {
 func newMobile() *mobile {
 	id, name := loadOrCreateDeviceIdentity()
 	return &mobile{
+		installID:       id,
+		deviceName:      name,
+		reconnect:       newFileReconnectStore(),
 		updates:         update.New(),
 		visible:         ui.NewSignal(false),
 		searching:       ui.NewSignal(false),
@@ -238,8 +245,6 @@ func newMobile() *mobile {
 		confirmTitle:    ui.NewSignal(""),
 		confirmBody:     ui.NewSignal(""),
 		confirmLabel:    ui.NewSignal("Ya"),
-		installID:       id,
-		deviceName:      name,
 	}
 }
 
@@ -290,14 +295,16 @@ func (m *mobile) join() {
 	if m.receiver != nil {
 		return
 	}
-	r, err := lan.Join(m.address.Peek())
+	r, err := lan.JoinWithOptions(m.address.Peek(), lan.JoinOptions{
+		Identity: &lan.CalHello{ID: m.installID, Name: m.deviceName},
+		Store:    m.reconnect,
+	})
 	if err != nil {
 		m.setStatus("error", err.Error())
 		return
 	}
 	m.clearSearch()
 	m.receiver = r
-	r.SetIdentity(m.installID, m.deviceName, "")
 	r.Volume(int(m.volume.Peek() * 100))
 	r.Delay(int(m.trim.Peek()))
 	r.Channel(m.channel.Peek())
@@ -496,7 +503,7 @@ func (m *mobile) header() {
 			case "host":
 				label, ic, bg, bd, fg = "Host WAV", mIconRadio, mColorAccentTint, mColorAccentLine, mColorAccent
 			case "reconnecting":
-				label, ic, bg, bd, fg = "Menyambung…", mIconWarning, mColorWarnBg, mColorWarnBorder, mColorWarnText
+				label, ic, bg, bd, fg = "Menyambung…", mIconLink, mColorWarnBg, mColorWarnBorder, mColorWarnText
 			case "receiver":
 				label, ic, bg, bd, fg = "Terhubung", mIconCheck, mColorAccentTint, mColorAccentLine, mColorAccent
 			}
@@ -689,7 +696,10 @@ func (m *mobile) view() {
 				ui.Slider(m.volume, 0, 1).Style(s.Width(s.Fill))
 				mDivider()
 				ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
-					ui.Text("Koreksi tambahan").Style(s.FontSize(13), s.TextColor(mColorText))
+					ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+						ui.Icon(mIconLatency).Style(s.Width(16), s.Height(16), s.TextColor(mColorAccent))
+						ui.Text("Koreksi tambahan").Style(s.FontSize(13), s.TextColor(mColorText))
+					})
 					ui.Text(func() string { return fmt.Sprintf("%+.0f ms", m.trim.Get()) }).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(mColorAccent), s.FontFeatures("tnum"))
 				})
 				ui.Slider(m.trim, -10, 350).Style(s.Width(s.Fill))
@@ -697,7 +707,10 @@ func (m *mobile) view() {
 					ui.Text(func() string { return m.autoTrimText.Get() }).Style(s.FontSize(12), s.TextColor(mColorAccent), s.FontFeatures("tnum"))
 				})
 				mDivider()
-				ui.Text("Kanal speaker").Style(s.FontSize(13), s.TextColor(mColorText))
+				ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+					ui.Icon(mIconStereo).Style(s.Width(16), s.Height(16), s.TextColor(mColorAccent))
+					ui.Text("Kanal speaker").Style(s.FontSize(13), s.TextColor(mColorText))
+				})
 				ui.Show(func() bool { return m.hostChannelText.Get() != "" }, func() {
 					ui.Text(func() string { return m.hostChannelText.Get() }).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(mColorAccent))
 				}, func() {

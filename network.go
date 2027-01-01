@@ -531,6 +531,9 @@ func (a *app) hostPage() {
 		})
 		ui.Show(a.monitorOn, func() {
 			dividerLine()
+			sliderRow("Volume monitor PC", a.volume, 0, 1, func() string {
+				return fmt.Sprintf("%.0f%%", a.volume.Get()*100)
+			})
 			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
 				ui.Text("Koreksi PC").Style(s.FontSize(13), s.TextColor(colorText), s.Shrink(0))
 				ui.Slider(a.monitorDelay, -80, 350).Style(s.Grow(1), s.Shrink(1))

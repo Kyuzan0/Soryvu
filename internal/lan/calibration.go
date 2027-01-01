@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 )
@@ -181,6 +182,16 @@ func (h *Host) ActivePeers() []PeerInfo {
 		}
 		out = append(out, info)
 	}
+	sort.Slice(out, func(i, j int) bool {
+		ni, nj := strings.ToLower(out[i].Name), strings.ToLower(out[j].Name)
+		if ni != nj {
+			return ni < nj
+		}
+		if out[i].IP != out[j].IP {
+			return out[i].IP < out[j].IP
+		}
+		return out[i].Code < out[j].Code
+	})
 	return out
 }
 
@@ -248,10 +259,15 @@ func (h *Host) handleCalHello(w http.ResponseWriter, r *http.Request, peer *Peer
 	if len(route) > 128 {
 		route = route[:128]
 	}
-	peer.InstallID = id
+	if id != "" {
+		peer.InstallID = id
+	}
 	peer.Name = name
 	peer.RouteID = route
 	peer.CanCalibrate = hello.SupportsTrim
+	if peer.allowed && peer.hasTrust {
+		h.updateTrustedMetaLocked(peer)
+	}
 	h.mu.Unlock()
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write([]byte(`{"ok":true}`))

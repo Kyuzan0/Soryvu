@@ -140,6 +140,9 @@ func (u *Controller) Start(active func() bool) {
 		}
 	}
 	u.auto.Set(!u.prefs.Disabled)
+	if cacheDir, e := mygo.App.Path(mygo.PathCache); e == nil {
+		go cleanupStaleUpdates(cacheDir, Version, time.Now())
+	}
 	go func() {
 		timer := time.NewTimer(15 * time.Second)
 		defer timer.Stop()
@@ -487,6 +490,7 @@ func (u *Controller) fetch(o offer) {
 	u.label.Set("Unduh 0% | Batal")
 	u.setNote("info", "Mengunduh pembaruan v"+o.version+"…")
 	go func() {
+		cleanupStaleUpdates(dir, Version, time.Now())
 		path, e := download(ctx, downloadClient(), o, dir, encodedKey, func(n int) {
 			mygo.RunOnMain(func() {
 				u.progress.Set(float64(n) / 100)
@@ -520,9 +524,15 @@ func (u *Controller) fetch(o offer) {
 }
 
 func removePackage(path string) {
+	if path == "" {
+		return
+	}
 	os.Remove(path + ".sig")
 	os.Remove(path)
-	os.Remove(filepath.Dir(path))
+	dir := filepath.Dir(path)
+	if strings.HasPrefix(filepath.Base(dir), updateDirPrefix) {
+		os.Remove(dir)
+	}
 }
 
 func (u *Controller) install() {

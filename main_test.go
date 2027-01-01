@@ -195,6 +195,19 @@ func TestDefaultLandingPageAndSidebar(t *testing.T) {
 	if !containsText(tt.Texts(), "PLAY") {
 		t.Fatalf("expected PLAY badge on Pemutar while playing, got %v", tt.Texts())
 	}
+	a.setPlaying(false)
+	tt.Frame()
+	if tt.HasText("PLAY") {
+		t.Fatal("PLAY badge still visible after stop")
+	}
+	if tt.HasText("Volume monitor PC") {
+		t.Fatal("monitor control visible without local playback")
+	}
+	a.monitorOn.Set(true)
+	tt.Frame()
+	if !tt.HasText("Volume monitor PC") {
+		t.Fatal("missing monitor volume on host page")
+	}
 }
 
 func containsText(list []string, target string) bool {

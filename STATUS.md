@@ -4,6 +4,10 @@
 
 ## Rencana
 
+**Selesai · v0.6.3** — Menggabungkan #17 (urutan speaker deterministik), #18 (cleanup updater non-rekursif), #20 (`Host LAN` sebagai halaman awal, badge `PLAY`, `preview_test.go`), aset SVG `e200ebe`, slider **Volume monitor PC**, perbaikan keamanan #19 (token reconnect 192-bit terbitan host, hash SHA-256, TTL tetap 24 jam, tombol **Lupakan**, `JoinWithOptions` + `reconnect.json`), dan migrasi aman #14 (`scripts/soryvu-installer.nsi` tanpa eksekusi biner `%LOCALAPPDATA%` sebagai admin, cek reparse point, verifikasi penghapusan sebelum bersihkan `HKCU`).
+
+**Selesai · v0.6.2 (lokal, Unreleased)** — 20 ikon baru, integrasi desktop dan Android, galeri 54 ikon di assets/images/icons.svg dan ZIP lokal build/Soryvu-assets.zip. Belum dipublikasikan.
+
 **Selesai · v0.6.2** — Tab baru **`Speaker`** dengan kontrol L/R/Stereo/Mono per perangkat (Opsi C Hybrid), tombol **`Uji`** ping 220 ms, **`Tukar L ⇄ R`**, persistensi kanal di `calibration.json`, indikator kanal host di Android, serta perbaikan UI/UX desktop P0–P2 (Issue #15, PR #16).
 
 **Selesai · v0.6.1** — Penyimpanan profil kalibrasi atomik (`fsync` + `rename`), key `lastErrorMs` stabil (`ProfileID`), **Ekspor/Impor JSON**, installer Windows **`C:\Program Files\Soryvu`** (`scripts/soryvu-installer.nsi`, `HKLM` 64-bit, UAC), dan nama Android **`Soryvu`** (PR #13).
@@ -44,6 +48,10 @@
 
 ## Verifikasi
 
+- Review v0.6.3 lokal — npm run verify, go vet ./..., TestPreview dengan SORYVU_PREVIEW=1, TestDefaultLandingPageAndSidebar dan build MyGo Windows serta Android debug lulus (versi masih 0.6.2). TestPreview semula gagal karena Host LAN menjadi halaman awal. Tes -race untuk internal/lan dan internal/update terhambat ThreadSanitizer Windows error 87 saat alokasi memori, termasuk uji serial. Linker internal tidak mendukung runtime/race. Belum uji fisik atau migrasi installer.
+
+- Aset — go run ./tools/assets, pratinjau 54 ikon MyGo, XML galeri dan 70 entri ZIP diperiksa. Build MyGo Windows dan Android debug lulus. npm run verify dan go vet ./... lulus setelah kunci Gradle dilepas. Belum diuji di perangkat fisik.
+
 - Uji fisik Auto Calibration v0.6.0 (`XFW-M18`, 2 HP Android, `Microphone (Realtek(R) Audio)`) — putaran 1 gagal (`0/5` pulsa PC) karena `TurnMS 450 ms` lebih pendek dari `SharedLead 160 ms + XFW-M18 ~324 ms + chirp 40 ms`. Setelah `TurnMS` dinaikkan ke `750 ms` (`GuardMS 250 ms`), kalibrasi berhasil akurat `< 1 ms`: PC (`XFW-M18`) `-80 ms` (`Uji +0.0 ms`), HP 1 `Awal -228.3 ms` → `+148 ms` (`Uji +0.4 ms`), HP 2 `Awal -219.7 ms` → `+140 ms` (`Uji +0.9 ms`). Di `PC -80 ms` terdengar *bredet-bredet* (headroom tinggal ~5 ms sebelum clamp `at`); jernih di `-75 ms` dan `0 ms`. Batas bawah solver otomatis PC diamankan ke **`-50 ms`** (~30 ms margin jitter). Label `localhost` di Android diperbaiki via `getprop ro.product.model` + fallback IP di desktop.
 
 - Rencana v0.6.0 — git check-ignore mengonfirmasi dokumen lokal. npm run verify lulus setelah dua alat ukur sementara dengan fungsi main terpisah dipindahkan ke build/_audio_probes/. Belum ada implementasi kalibrasi otomatis.
@@ -81,5 +89,7 @@
 - `npm run kit:docs` dan `npm run kit:check` diverifikasi setelah pembaruan dokumentasi dan `LICENSE`.
 
 ## Langkah berikutnya
+
+- Pisahkan perbaikan #18 dan #20 untuk dikirim ke branch masing-masing setelah izin. Pertahankan ikon e200ebe sebagai perubahan terpisah. #14 perlu migrasi tanpa menjalankan program per pengguna sebagai admin. #19 perlu bukti otorisasi terpisah, pencabutan akses, TTL tetap dan inisialisasi identitas sebelum join.
 
 - Uji fisik `Siarkan sistem` dan `Sinkron PC + HP` pada `v0.5.4` (Desktop + Android), lalu catat hasil `calibrate.exe` bila tersedia.

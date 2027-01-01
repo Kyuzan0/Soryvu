@@ -18,6 +18,7 @@ import (
 
 func main() {
 	log.SetFlags(0)
+	gallery()
 	render("assets/app/icon.svg", "resources/icon.png", 1024)
 	for _, n := range []string{"idle", "playing", "hosting", "synced"} {
 		render("assets/tray/"+n+".svg", "assets/tray/"+n+".png", 32)

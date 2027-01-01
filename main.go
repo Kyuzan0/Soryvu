@@ -452,7 +452,7 @@ func (a *app) view() {
 						ui.Badge("ON")
 					})
 				})
-				a.navItem("speakers", iconModeSpeaker, "Speaker", func() {
+				a.navItem("speakers", iconPair, "Speaker", func() {
 					ui.Show(a.hosting, func() {
 						ui.Badge(func() string { return fmt.Sprintf("%d", a.peerCount.Get()) })
 					})

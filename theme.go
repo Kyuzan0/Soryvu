@@ -53,6 +53,9 @@ var (
 var (
 	iconModeLAN     = assets.Icon("lan")
 	iconModeSpeaker = assets.Icon("speaker")
+	iconPair        = assets.Icon("speaker-pair")
+	iconPC          = assets.Icon("pc-audio")
+	iconMic         = assets.Icon("microphone")
 	iconWave        = assets.Icon("waveform")
 	iconVolume      = assets.Icon("volume")
 	iconRadio       = assets.Icon("radio")

@@ -66,6 +66,9 @@ func (h *Host) SetPeerChannel(code string, ch int) bool {
 		if p.allowed && p.Code == code {
 			p.Channel = ch
 			p.cal = h.buildPeerCalLocked(p)
+			if p.hasTrust {
+				h.updateTrustedMetaLocked(p)
+			}
 			return true
 		}
 	}
