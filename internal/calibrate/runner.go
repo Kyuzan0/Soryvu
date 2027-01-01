@@ -15,6 +15,7 @@ import (
 const (
 	// SharedLeadMS mirrors lan.SharedLead (160 ms) for effective latency estimates.
 	SharedLeadMS = 160
+	DirectLeadMS = 55
 	// LipSyncWarnMS triggers a video/game lip-sync warning when total latency exceeds this threshold.
 	LipSyncWarnMS = 180
 )
@@ -79,6 +80,7 @@ type HostDriver interface {
 
 // Config configures one end-to-end auto-calibration run.
 type Config struct {
+	Direct       bool
 	MicDeviceID  string
 	MicBackend   audiocapture.Backend // nil uses real OS microphone
 	PCOutputID   string
@@ -94,6 +96,7 @@ type Config struct {
 
 // Result captures measurements, solved trims, verification residuals, and warnings.
 type Result struct {
+	Direct             bool
 	SessionID          string
 	PCOutputID         string
 	PCOutputName       string
@@ -127,10 +130,17 @@ func Run(ctx context.Context, driver HostDriver, cfg Config) (*Result, error) {
 		return nil, ErrInvalidSchedule
 	}
 	var peers []string
+	lead := SharedLeadMS
+	if cfg.Direct {
+		lead = DirectLeadMS
+	}
 	byKey := make(map[string]Target, len(cfg.Targets))
 	for _, tg := range cfg.Targets {
 		if tg.Key == "" {
 			return nil, ErrInvalidSchedule
+		}
+		if cfg.Direct && tg.Key == DefaultPCID {
+			tg.Bounds = Bounds{}
 		}
 		byKey[tg.Key] = tg
 		if tg.Key != DefaultPCID {
@@ -216,11 +226,15 @@ func Run(ctx context.Context, driver HostDriver, cfg Config) (*Result, error) {
 	}
 	plan, err := SolveTrims(latencies, bounds)
 	if err != nil {
+		if cfg.Direct && errors.Is(err, ErrNoCommonWindow) {
+			return nil, fmt.Errorf("koreksi HP tidak cukup untuk menyamai speaker PC. Gunakan Sinkron PC + HP dengan Virtual Cable (%w)", err)
+		}
 		return nil, err
 	}
 
 	// Build result metadata.
 	res := &Result{
+		Direct:             cfg.Direct,
 		SessionID:          sessionID,
 		PCOutputID:         cfg.PCOutputID,
 		PCOutputName:       cfg.PCOutputName,
@@ -233,8 +247,8 @@ func Run(ctx context.Context, driver HostDriver, cfg Config) (*Result, error) {
 		RouteIDs:           make(map[string]string, len(plan.TrimsMS)),
 		TargetMS:           plan.TargetMS,
 		MaxTrimMS:          plan.MaxTrimMS,
-		EffectiveLatencyMS: SharedLeadMS + max(0, plan.MaxTrimMS),
-		LipSyncWarning:     SharedLeadMS+max(0, plan.MaxTrimMS) >= LipSyncWarnMS,
+		EffectiveLatencyMS: lead + max(0, plan.MaxTrimMS),
+		LipSyncWarning:     lead+max(0, plan.MaxTrimMS) >= LipSyncWarnMS,
 	}
 	for key, trim := range plan.TrimsMS {
 		tg := byKey[key]
@@ -267,7 +281,7 @@ func Run(ctx context.Context, driver HostDriver, cfg Config) (*Result, error) {
 		// Commit PC trim and report exact manual trims for legacy peers.
 		res.Improved = true
 		committed = true
-		report("Sebagian perangkat perlu trim manual — koreksi PC diterapkan sementara.")
+		report("Sebagian perangkat perlu trim manual. Hasil belum diverifikasi.")
 		return res, nil
 	}
 
@@ -309,45 +323,54 @@ func Run(ctx context.Context, driver HostDriver, cfg Config) (*Result, error) {
 			for _, tg := range cfg.Targets {
 				driver.SetTrim(tg.Key, sessionID, rPlan.TrimsMS[tg.Key], 30*time.Second)
 			}
-			if rRec, rErr := recordPass(ctx, driver, cfg, vTurns, chirpPCM, 1200, nil); rErr == nil {
-				if rVer, rErr := AnalyzeRecording(rRec, ref, Rate, vTurns, min(cfg.VerifyRounds, 3)); rErr == nil {
-					if worstRelative(rVer) < worstRelative(verified) {
-						plan = rPlan
-						verified = rVer
-						res.TrimsMS = plan.TrimsMS
-						res.Verified = verified
-						for key, v := range verified {
-							pid := byKey[key].ProfileID
-							if pid == "" {
-								pid = key
-							}
-							res.ProfileVerifiedMS[pid] = v.RelativeMS
-						}
-						res.TargetMS = plan.TargetMS
-						res.MaxTrimMS = plan.MaxTrimMS
-						res.EffectiveLatencyMS = SharedLeadMS + max(0, plan.MaxTrimMS)
-						res.LipSyncWarning = res.EffectiveLatencyMS >= LipSyncWarnMS
-						for key, trim := range plan.TrimsMS {
-							pid := byKey[key].ProfileID
-							if pid == "" {
-								pid = key
-							}
-							res.ProfileTrimsMS[pid] = trim
-						}
-					} else {
-						// Revert to the better first verification trims.
-						for _, tg := range cfg.Targets {
-							driver.SetTrim(tg.Key, sessionID, res.TrimsMS[tg.Key], 30*time.Second)
-						}
+			rRec, rErr := recordPass(ctx, driver, cfg, vTurns, chirpPCM, 1200, nil)
+			if rErr != nil {
+				return nil, rErr
+			}
+			rVer, rErr := AnalyzeRecording(rRec, ref, Rate, vTurns, min(cfg.VerifyRounds, 3))
+			if rErr != nil {
+				return nil, rErr
+			}
+			if worstRelative(rVer) < worstRelative(verified) {
+				plan = rPlan
+				verified = rVer
+				res.TrimsMS = plan.TrimsMS
+				res.Verified = verified
+				for key, v := range verified {
+					pid := byKey[key].ProfileID
+					if pid == "" {
+						pid = key
 					}
+					res.ProfileVerifiedMS[pid] = v.RelativeMS
 				}
-				rRec = nil
+				res.TargetMS = plan.TargetMS
+				res.MaxTrimMS = plan.MaxTrimMS
+				res.EffectiveLatencyMS = lead + max(0, plan.MaxTrimMS)
+				res.LipSyncWarning = res.EffectiveLatencyMS >= LipSyncWarnMS
+				for key, trim := range plan.TrimsMS {
+					pid := byKey[key].ProfileID
+					if pid == "" {
+						pid = key
+					}
+					res.ProfileTrimsMS[pid] = trim
+				}
+			} else {
+				// Revert to the better first verification trims.
+				for _, tg := range cfg.Targets {
+					driver.SetTrim(tg.Key, sessionID, res.TrimsMS[tg.Key], 30*time.Second)
+				}
 			}
 		}
 	}
 
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	baseWorst := worstRelative(baseline)
 	verWorst := worstRelative(verified)
+	if cfg.Direct && verWorst > 10 {
+		return nil, fmt.Errorf("selisih setelah koreksi masih %.1f ms. Coba Sinkron PC + HP dengan Virtual Cable", verWorst)
+	}
 	res.Improved = verWorst <= baseWorst || verWorst <= 10.0
 	if !res.Improved {
 		res.RolledBack = true
@@ -423,6 +446,15 @@ func recordPass(ctx context.Context, driver HostDriver, cfg Config, turns []Turn
 		return nil, err
 	}
 
+	var direct *directPass
+	if cfg.Direct {
+		output, ok := driver.(directOutput)
+		if !ok {
+			return nil, ErrInvalidSchedule
+		}
+		direct = prepareDirect(output, turns, leadSilenceMS, totalMS, chirpPCM, pilotPCM)
+		defer direct.close()
+	}
 	// Queue warm-up silence/pilot followed immediately by the turn schedule.
 	if leadSilenceMS > 0 {
 		pilotSamples := len(pilotPCM) / 4
@@ -444,6 +476,9 @@ func recordPass(ctx context.Context, driver HostDriver, cfg Config, turns []Turn
 		}
 	}
 
+	if direct != nil {
+		direct.play()
+	}
 	waitDur := time.Duration(totalMS+100) * time.Millisecond
 	timer := time.NewTimer(waitDur)
 	defer timer.Stop()
@@ -456,6 +491,11 @@ func recordPass(ctx context.Context, driver HostDriver, cfg Config, turns []Turn
 	case <-timer.C:
 	}
 
+	if direct != nil {
+		if err := direct.measure(turns); err != nil {
+			return nil, err
+		}
+	}
 	mu.Lock()
 	out := make([]float64, len(buf))
 	copy(out, buf)

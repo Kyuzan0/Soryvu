@@ -3,6 +3,7 @@ package lan
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -58,8 +59,44 @@ type calBlock struct {
 }
 
 type calState struct {
-	active bool
-	queue  []calBlock
+	active     bool
+	queue      []calBlock
+	references [][]float64
+	nextRef    int
+	remaining  []float64
+	pcTurn     bool
+}
+
+// ReferenceWindows captures a bounded slice of the original Windows output
+// at the start of each PC turn, before the stream is masked for phones.
+// Passing nil stops collection and returns ownership of the samples.
+func (h *Host) ReferenceWindows(windows [][]float64) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if c := h.cal; c != nil && c.active && !h.shared {
+		c.references = windows
+		c.nextRef = 0
+		c.remaining = nil
+		c.pcTurn = false
+	}
+}
+
+func (c *calState) observeReference(target string, pcm []byte) {
+	if len(c.references) == 0 {
+		return
+	}
+	if target == CalTargetPC && !c.pcTurn && c.nextRef < len(c.references) {
+		c.remaining = c.references[c.nextRef]
+		c.nextRef++
+	}
+	c.pcTurn = target == CalTargetPC
+	for len(c.remaining) > 0 && len(pcm) >= 4 {
+		left := int16(binary.LittleEndian.Uint16(pcm))
+		right := int16(binary.LittleEndian.Uint16(pcm[2:]))
+		c.remaining[0] = float64(int(left)+int(right)) / 65536
+		c.remaining = c.remaining[1:]
+		pcm = pcm[4:]
+	}
 }
 
 // BeginCalibration switches the live capture loop into silent calibration mode
@@ -67,21 +104,14 @@ type calState struct {
 func (h *Host) BeginCalibration() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.cal == nil {
-		h.cal = &calState{}
-	}
-	h.cal.active = true
-	h.cal.queue = nil
+	h.cal = &calState{active: true}
 }
 
 // EndCalibration returns the live capture loop back to normal system audio.
 func (h *Host) EndCalibration() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.cal != nil {
-		h.cal.active = false
-		h.cal.queue = nil
-	}
+	h.cal = nil
 }
 
 // EnqueueCalibrationPCM queues 10 ms stereo PCM16 blocks targeted at one output
@@ -127,6 +157,7 @@ func (h *Host) nextCapturePCM(dst []byte) (target string, active bool) {
 			return CalTargetAll, true
 		}
 		blk := h.cal.queue[0]
+		h.cal.observeReference(blk.target, dst)
 		h.cal.queue[0] = calBlock{}
 		h.cal.queue = h.cal.queue[1:]
 		copy(dst, blk.pcm)

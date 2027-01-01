@@ -4,6 +4,8 @@
 
 ## Rencana
 
+- Berjalan · v0.6.6 · Kalibrasi Siarkan sistem dengan acuan PC tetap sudah tersedia di build lokal. Berikutnya uji akustik PC dan dua HP, termasuk saran mode lanjutan bila selisih verifikasi melebihi 10 ms.
+
 **Berjalan · Stabilitas v0.6.7** — Implementasi lokal di fix/desktop-stability-v067 untuk 16 kasus audit. Build uji di build/stability-test masih bernomor 0.6.6. Validasi fisik dua HP dan race detector masih terbuka. Belum ada pemasangan atau publikasi.
 
 **Selesai · Audit logika v0.6.6** — docs/AUDIT-LOGIC-v066.md dan docs/logic-regression-v066.patch berisi 12 skenario bermasalah dan satu kontrol. Perbaikan dan tes ada di branch stabilitas.
@@ -59,6 +61,8 @@
 - Pengukuran fisik 2 perangkat nyata tetap memerlukan perangkat Android fisik & perekam stereo.
 
 ## Verifikasi
+
+- Siarkan sistem · `npm run verify` (termasuk `go test ./...` dan `go vet ./...`) dan build MyGo Windows amd64 lulus. Simulasi menguji acuan Windows, pemisahan profil dan pembersihan trim. Uji mikrofon fisik belum dijalankan karena sesi dengar belum dimulai.
 
 - npm run verify, git diff --check, tes jendela Windows native dan tiga putaran regresi akhir lulus. MyGo Windows x64 portabel (ZIP berisi EXE dan icon.png) serta Android ARM64 debug berhasil dibangun. apksigner verify dan aapt2 mengonfirmasi APK 606. Belum uji dengar atau koneksi dua HP dengan build baru.
 

@@ -51,6 +51,7 @@ type Turn struct {
 	Device      string
 	ScheduledMS float64
 	WindowMS    float64
+	referenceMS float64 // actual loopback arrival relative to this turn
 }
 
 // BuildSchedule interleaves the reference PC speaker before each remote peer
@@ -123,7 +124,7 @@ func AnalyzeRecording(rec []float64, ref []float64, rate int, turns []Turn, minP
 			reasons[turn.Device] = err.Error()
 			continue
 		}
-		o := obs{turnIdx: i, device: turn.Device, diffMS: det.LagMS}
+		o := obs{turnIdx: i, device: turn.Device, diffMS: det.LagMS - turn.referenceMS}
 		if turn.Device == DefaultPCID {
 			pcObs = append(pcObs, o)
 		} else {

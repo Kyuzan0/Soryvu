@@ -37,6 +37,26 @@ func logicApp(t *testing.T) *app {
 	a.cal.syncProfileState(true)
 	return a
 }
+func TestDirectProfileIsolation(t *testing.T) {
+	a := logicApp(t)
+	a.liveOn.Set(true)
+	a.end = func() {}
+	a.monitorDelay.Set(65)
+	a.matchSavedProfile("test-output")
+	if a.h.ActivePeers()[0].CalActive {
+		t.Fatal("shared profile leaked")
+	}
+	a.cal.store.SaveNamed(calibrate.Profile{Name: "Direct", Mode: "direct", PCOutputID: "test-output", TrimsMS: map[string]int{calibrate.DefaultPCID: 0, "0123456789abcdef01234567": 100}, VerifiedAt: time.Now()})
+	a.matchSavedProfile("test-output")
+	if p := a.h.ActivePeers()[0]; !p.CalActive || p.CalTrimMS != 100 || a.monitorDelay.Peek() != 65 {
+		t.Fatalf("direct application: %+v", p)
+	}
+	a.endLive()
+	if a.h.ActivePeers()[0].CalActive {
+		t.Fatal("direct correction survived stop")
+	}
+}
+
 func TestLogicSameProfileRestart(t *testing.T) {
 	a := logicApp(t)
 	a.monitor = &lan.Receiver{}

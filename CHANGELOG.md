@@ -8,6 +8,10 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan ve
 
 ## [Unreleased]
 
+### Changed
+
+- Siarkan sistem menjadi mode utama dengan kalibrasi HP terhadap speaker PC. Profil dipisahkan per mode. Sinkron PC + HP tetap tersedia untuk koreksi lanjutan dengan Virtual Cable.
+
 ### Fixed
 
 - Tab Speaker tidak lagi menyimpan ulang kanal saat dibuka. Perangkat kembali ke daftar offline setelah host diputus, dan kegagalan simpan ditampilkan.
@@ -16,21 +20,6 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan ve
 - Sinkronkan indikator kanal dan trim, batasi pulsa uji ke speaker tujuan, validasi kanal impor, serta pertahankan volume default Android jika preferensi belum lengkap.
 
 ## [0.6.6] - 2027-01-02
-
-### Added
-
-- **Single-instance desktop:** `mygo.App.RequestSingleInstanceLock()` dan `OnSecondInstance` mencegah `Soryvu.exe` dibuka lebih dari satu kali dan otomatis memulihkan/memfokuskan jendela utama yang sudah berjalan.
-
-### Changed
-
-- **Penerapan profil tanpa mode Sinkron PC + HP:** tombol **Terapkan** / **Terapkan profil** kini selalu aktif kapan saja — menyiapkan koreksi PC, menyimpan kanal L/R ke `devices.json`, dan langsung mengirim trim + kanal ke speaker aktif bila Host LAN berjalan.
-- Kartu **Profil Kalibrasi Tersimpan** di **Pengaturan** kini menampilkan `infoBar` status agar hasil klik **Terapkan** langsung terlihat.
-
-### Fixed
-
-- Klik ikon tray dan menu `"Buka Soryvu"` kini memulihkan jendela yang *minimized* (`bringWindowToFront`).
-- Ticker desktop saat *minimized* kini di-*throttle* ke ~500 ms (bukan berhenti total) agar deteksi error audio, putus koneksi, selesai track, dan status tray tetap akurat.
-- `selectCalibrationProfile()` kini memakai `saveStoreWithRollback()` bila penulisan ke disk gagal.
 
 ### Added
 
@@ -64,33 +53,7 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan ve
 - `SwapChannels()` kini memanggil `h.updateTrustedMetaLocked(p)` sehingga hasil **Tukar L ⇄ R** tetap bertahan saat speaker menyambung ulang.
 - Kanal L/R terakhir dan alias speaker kini otomatis dipulihkan saat speaker diizinkan di seluruh mode (`Siarkan sistem`, `Sinkron PC + HP`, dan WAV).
 
-### Added
-
-- Registri perangkat tersimpan (`Soryvu/devices.json` lewat paket baru `internal/devices`): menyimpan identitas, nama, alias kustom, kanal L/R terakhir, trim referensi, dan waktu terakhir terlihat secara per-perangkat (dipisahkan dari token autentikasi reconnect).
-- Bagian **Perangkat Tersimpan (Offline)** di tab **Speaker**: edit **Alias**, atur **Kanal default** L/R, dan **Hapus** riwayat perangkat (dengan modal konfirmasi).
-- Identitas persisten (`device.id`) & `FileReconnectStore` (`reconnect.json`) untuk mode **Speaker LAN** desktop (`JoinWithOptions`), serta persistensi setelan lokal Android (`mobile-prefs.json`: `volume`, `trim`, `channel`).
-
-### Changed
-
-- Kartu **Kalibrasi Otomatis** kini selalu tampil di halaman **Host LAN** di luar mode **Sinkron PC + HP**, disertai banner info syarat (hubungkan minimal 1 speaker & aktifkan mode Sinkron) dan penonaktifan aman tombol **Mulai kalibrasi** / **Terapkan profil** saat belum siap.
-
-### Fixed
-
-- `SwapChannels()` kini memanggil `h.updateTrustedMetaLocked(p)` sehingga hasil **Tukar L ⇄ R** tetap bertahan saat speaker menyambung ulang.
-- Kanal L/R terakhir dan alias speaker kini otomatis dipulihkan saat speaker diizinkan di seluruh mode (`Siarkan sistem`, `Sinkron PC + HP`, dan WAV).
-
 ## [0.6.4] - 2027-01-02
-
-### Added
-
-- Manajemen **Profil Kalibrasi Tersimpan** multi-profil di **Pengaturan**: simpan profil bernama (`Name`), pilih profil aktif (`ui.Select`), perbarui nama/trim/kanal L/R, hapus dengan modal konfirmasi, dan impor multi-profil JSON.
-- Pencatatan `LastProfileID` otomatis di `calibration.json` beserta pemuatan profil terakhir saat startup (`LoadProfilesSafe()`).
-
-### Fixed
-
-- Profil kalibrasi terverifikasi (`NeedsConfirm == false`) kini otomatis diterapkan sekali saat perangkat cocok (`matchKey` terurut), dan tombol **Terapkan profil** selalu tersedia.
-- `hostCalDriver.RevertTrim()` dan `restoreCalibration()` kini memulihkan trim aktif peer (`initialPeerActive`) alih-alih menghapusnya ke `0`.
-- Validasi kesesuaian perangkat (`profileMatchesActive()`) sebelum `Perbarui` menimpa trim/kanal, peringatan ketidakcocokan pada `applySavedProfile()`, rollback `c.store` bila `Save()` gagal (`saveStoreWithRollback()`), serta pencadangan otomatis `.corrupt-*` untuk file `calibration.json` rusak.
 
 ### Added
 

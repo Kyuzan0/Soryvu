@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/audio"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"soryvu/internal/calibrate"
@@ -62,7 +63,11 @@ type calUI struct {
 }
 
 func profileChoiceLabel(p calibrate.Profile) string {
-	return p.DisplayName() + " [" + p.ID[:min(6, len(p.ID))] + "]"
+	mode := "Sinkron PC + HP"
+	if p.Mode == "direct" {
+		mode = "Siarkan sistem"
+	}
+	return p.DisplayName() + " · " + mode + " [" + p.ID[:min(6, len(p.ID))] + "]"
 }
 
 func formatProfileSummary(p *calibrate.Profile) string {
@@ -255,6 +260,7 @@ func (c *calUI) stop() {
 // A worker owns one host session. Detach it before reusing the host for
 // another capture. Never wait for RunOnMain while holding the driver lock.
 type hostCalDriver struct {
+	direct        bool
 	mu            sync.Mutex
 	host          *lan.Host
 	initialActive map[string]bool
@@ -262,7 +268,26 @@ type hostCalDriver struct {
 }
 
 func (a *app) newCalDriver() *hostCalDriver {
-	return &hostCalDriver{host: a.h, initialActive: a.cal.initialPeerActive, a: a}
+	return &hostCalDriver{host: a.h, initialActive: a.cal.initialPeerActive, a: a, direct: a.directMode()}
+}
+
+func (a *app) directMode() bool { return a.liveOn.Peek() && !a.monitorOn.Peek() }
+
+func (a *app) calibrationMode() string {
+	if a.directMode() {
+		return "direct"
+	}
+	return "shared"
+}
+
+func (d *hostCalDriver) ReferenceWindows(samples [][]float64) {
+	d.withHost(func(h *lan.Host) { h.ReferenceWindows(samples) })
+}
+
+func (d *hostCalDriver) PlayReference(samples []float32) func() {
+	p := audio.NewSound(calibrate.Rate, 1, samples).NewPlayer()
+	d.withHost(func(*lan.Host) { p.Play() })
+	return func() { p.Close() }
 }
 
 func (d *hostCalDriver) detach() {
@@ -288,6 +313,9 @@ func (d *hostCalDriver) EnqueuePCM(key string, pcm []byte) {
 }
 func (d *hostCalDriver) SetTrim(key, session string, ms int, ttl time.Duration) {
 	if key == lan.CalTargetPC {
+		if d.direct {
+			return
+		}
 		mygo.RunOnMain(func() {
 			if d.a.cal.driver != d {
 				return
@@ -354,7 +382,7 @@ func profileMatchesActive(prof calibrate.Profile, outDevID string, peers []lan.P
 func (a *app) canAutoApply() bool {
 	c := a.cal
 	return c != nil && c.store != nil && len(c.store.Profiles) > 0 && a.h != nil &&
-		a.monitorOn.Peek() && !c.running.Peek() && !c.manualOverride
+		(a.liveOn.Peek() || a.monitorOn.Peek()) && !c.running.Peek() && !c.manualOverride
 }
 
 func (a *app) checkSavedCalibrationProfile() {
@@ -400,7 +428,7 @@ func (a *app) matchSavedProfile(outputID string) {
 		sessions = append(sessions, p.Code)
 	}
 	sort.Strings(peerIDs)
-	prof, ok := c.store.Match(outputID, "shared", calibrate.Rate, peerIDs)
+	prof, ok := c.store.Match(outputID, a.calibrationMode(), calibrate.Rate, peerIDs)
 	if !ok {
 		return
 	}
@@ -444,7 +472,7 @@ func (a *app) selectCalibrationProfile(label string) {
 	if c.savedProfile != nil {
 		c.setStatus("info", "Profil aktif diganti ke "+c.savedProfile.DisplayName())
 	}
-	if a.h != nil && a.monitorOn.Peek() {
+	if a.h != nil && a.liveOn.Peek() {
 		a.checkSavedCalibrationProfile()
 	}
 }
@@ -459,8 +487,13 @@ func (a *app) applyProfileForOutput(outputID string) {
 	if c.savedProfile == nil || c.running.Peek() {
 		return
 	}
-	c.manualOverride = false
 	prof := c.savedProfile
+	direct := prof.Mode == "direct"
+	if direct != a.directMode() {
+		c.setStatus("warning", "Mode profil berbeda. Aktifkan mode siaran yang sesuai dengan profil.")
+		return
+	}
+	c.manualOverride = false
 	outMismatch := prof.PCOutputID != "" && outputID != prof.PCOutputID
 	// Validate missing registry entries before applying even the PC trim.
 	for id, ch := range prof.Channels {
@@ -485,7 +518,7 @@ func (a *app) applyProfileForOutput(outputID string) {
 	if len(prof.Channels) > 0 && a.speakers != nil && a.speakers.store != nil {
 		if err := a.speakers.saveStoreWithRollback(func() {
 			for id, ch := range prof.Channels {
-				if outMismatch && id == calibrate.DefaultPCID {
+				if (outMismatch || direct) && id == calibrate.DefaultPCID {
 					continue
 				}
 				if !a.speakers.store.SetChannel(id, ch) {
@@ -508,7 +541,7 @@ func (a *app) applyProfileForOutput(outputID string) {
 		a.speakers.offlineVer.Set(a.speakers.offlineVer.Peek() + 1)
 	}
 	pcTrimApplied := false
-	if pcTrim, ok := prof.TrimsMS[calibrate.DefaultPCID]; ok && !outMismatch {
+	if pcTrim, ok := prof.TrimsMS[calibrate.DefaultPCID]; ok && !outMismatch && !direct {
 		a.monitorDelay.Set(float64(pcTrim))
 		if a.monitor != nil {
 			a.monitor.Delay(pcTrim)
@@ -534,7 +567,7 @@ func (a *app) applyProfileForOutput(outputID string) {
 			}
 		}
 		if prof.Channels != nil {
-			if !outMismatch {
+			if !outMismatch && !direct {
 				if pcCh, ok := prof.Channels[calibrate.DefaultPCID]; ok {
 					a.h.SetLocalChannel(pcCh)
 				}
@@ -548,6 +581,9 @@ func (a *app) applyProfileForOutput(outputID string) {
 		a.syncSpeakers()
 	}
 	eff := calibrate.SharedLeadMS + max(0, maxTrim)
+	if direct {
+		eff = calibrate.DirectLeadMS + max(0, maxTrim)
+	}
 	c.effectiveMS.Set(eff)
 	c.lipSyncWarn.Set(eff >= calibrate.LipSyncWarnMS)
 	c.needsConfirm.Set(false)
@@ -564,7 +600,11 @@ func (a *app) applyProfileForOutput(outputID string) {
 		return
 	}
 	if appliedPeers < expectedPeers {
-		c.setStatus("warning", fmt.Sprintf("Profil \"%s\" diterapkan sebagian (%d/%d speaker cocok); trim PC & kanal disimpan.", prof.DisplayName(), appliedPeers, expectedPeers))
+		c.setStatus("warning", fmt.Sprintf("Profil \"%s\" diterapkan sebagian (%d/%d speaker cocok).", prof.DisplayName(), appliedPeers, expectedPeers))
+		return
+	}
+	if direct {
+		c.setStatus("success", "Profil Siarkan sistem diterapkan ke speaker penerima. Waktu PC tetap.")
 		return
 	}
 	if !a.monitorOn.Peek() {
@@ -576,7 +616,7 @@ func (a *app) applyProfileForOutput(outputID string) {
 
 func (a *app) startCalibration() {
 	c := a.cal
-	if c.running.Peek() || a.h == nil || !a.monitorOn.Peek() {
+	if c.running.Peek() || a.h == nil || !a.liveOn.Peek() {
 		return
 	}
 	micID, ok := c.selectedMicID()
@@ -590,6 +630,10 @@ func (a *app) startCalibration() {
 		return
 	}
 	outDev, _ := calibrate.SystemOutputDevice()
+	if a.directMode() && (outDev.ID == "" || strings.Contains(strings.ToLower(outDev.Name), "vb-audio virtual cable")) {
+		c.setStatus("warning", "Pilih speaker fisik sebagai output default Windows untuk Siarkan sistem.")
+		return
+	}
 	pcName := outDev.Name
 	if pcName == "" {
 		pcName = "Speaker PC"
@@ -650,6 +694,7 @@ func (a *app) startCalibration() {
 	go func() {
 		defer cancel()
 		res, err := calibrate.Run(ctx, driver, calibrate.Config{
+			Direct:       driver.direct,
 			MicDeviceID:  micID,
 			PCOutputID:   outDev.ID,
 			PCOutputName: pcName,
@@ -687,6 +732,9 @@ func (a *app) startCalibration() {
 			rows := make([]calRow, 0, len(targets))
 			for _, tg := range targets {
 				mode := "Otomatis"
+				if res.Direct && tg.Key == lan.CalTargetPC {
+					mode = "Acuan"
+				}
 				if !tg.CanAutoApply {
 					mode = "Manual"
 				}
@@ -725,8 +773,14 @@ func (a *app) buildProfileFromResult(res *calibrate.Result) calibrate.Profile {
 		lastErr[pid] = v
 	}
 	channels := make(map[string]int, len(res.ProfileTrimsMS))
+	mode := "shared"
+	if res.Direct {
+		mode = "direct"
+	}
 	if a.h != nil {
-		channels[calibrate.DefaultPCID] = a.h.LocalChannel()
+		if !res.Direct {
+			channels[calibrate.DefaultPCID] = a.h.LocalChannel()
+		}
 		for _, p := range a.h.ActivePeers() {
 			if p.InstallID != "" {
 				channels[p.InstallID] = p.Channel
@@ -737,7 +791,7 @@ func (a *app) buildProfileFromResult(res *calibrate.Result) calibrate.Profile {
 		Name:         strings.TrimSpace(a.cal.profileName.Peek()),
 		PCOutputID:   pcID,
 		PCOutputName: pcName,
-		Mode:         "shared",
+		Mode:         mode,
 		SampleRate:   calibrate.Rate,
 		TrimsMS:      res.ProfileTrimsMS,
 		Channels:     channels,
@@ -774,7 +828,7 @@ func (a *app) saveCalibrationProfile() {
 		return
 	}
 	// Ensure PC and peer trims are applied persistently.
-	if pcTrim, ok := res.TrimsMS[lan.CalTargetPC]; ok {
+	if pcTrim, ok := res.TrimsMS[lan.CalTargetPC]; ok && !res.Direct {
 		a.monitorDelay.Set(float64(pcTrim))
 		if a.monitor != nil {
 			a.monitor.Delay(pcTrim)
@@ -804,7 +858,7 @@ func (a *app) updateSelectedCalibrationProfile() {
 		prof.Name = name
 	}
 	hwSkipped := false
-	if a.h != nil && a.monitorOn.Peek() {
+	if a.h != nil && a.liveOn.Peek() && prof.Mode == a.calibrationMode() {
 		outDev, _ := calibrate.SystemOutputDevice()
 		peers := a.h.ActivePeers()
 		if profileMatchesActive(prof, outDev.ID, peers) {
@@ -816,8 +870,10 @@ func (a *app) updateSelectedCalibrationProfile() {
 			for k, v := range prof.Channels {
 				nextChannels[k] = v
 			}
-			nextTrims[calibrate.DefaultPCID] = int(a.monitorDelay.Peek())
-			nextChannels[calibrate.DefaultPCID] = a.h.LocalChannel()
+			if !a.directMode() {
+				nextTrims[calibrate.DefaultPCID] = int(a.monitorDelay.Peek())
+				nextChannels[calibrate.DefaultPCID] = a.h.LocalChannel()
+			}
 			for _, p := range peers {
 				if p.CalActive {
 					nextTrims[p.InstallID] = p.CalTrimMS
@@ -1066,7 +1122,7 @@ func (a *app) savedProfilesCard() {
 
 func (a *app) calibrationCard() {
 	c := a.cal
-	canCalibrate := func() bool { return a.monitorOn.Get() && a.peerCount.Get() > 0 }
+	canCalibrate := func() bool { return a.liveOn.Get() && a.peerCount.Get() > 0 }
 	card(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.Icon(iconMic).Style(s.Width(16), s.Height(16), s.TextColor(colorAccent))
@@ -1077,11 +1133,14 @@ func (a *app) calibrationCard() {
 				ui.Icon(iconInfo).Style(s.Width(14), s.Height(14), s.TextColor(colorInfoText), s.Shrink(0))
 				ui.Text(func() string {
 					if !a.hosting.Get() || a.peerCount.Get() == 0 {
-						return "Untuk pengukuran otomatis baru, hubungkan minimal 1 speaker lalu aktifkan mode Sinkron PC + HP. Profil tersimpan tetap dapat langsung diterapkan."
+						return "Hubungkan minimal satu speaker, lalu pilih Siarkan sistem untuk memulai kalibrasi."
 					}
-					return "Untuk pengukuran otomatis baru, aktifkan mode Sinkron PC + HP. Profil tersimpan tetap dapat langsung diterapkan."
+					return "Pilih Siarkan sistem untuk kalibrasi tanpa Virtual Cable."
 				}).Style(s.FontSize(12), s.TextColor(colorInfoText), s.Grow(1), s.Shrink(1))
 			})
+		})
+		ui.Show(func() bool { return a.liveOn.Get() && !a.monitorOn.Get() }, func() {
+			ui.Text("Jeda audio lain. PC menjadi acuan tetap. Hanya waktu speaker penerima yang dikoreksi.").Style(s.FontSize(12), s.TextColor(colorTextMuted), s.Width(s.Fill))
 		})
 		infoBar(c.statusKind, c.status)
 
