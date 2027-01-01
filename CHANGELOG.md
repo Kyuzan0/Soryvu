@@ -8,6 +8,8 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.6.2] - 2027-01-01
+
 ### Added
 
 - **Tab baru `Speaker`** (`speakers_ui.go`, `internal/lan/channel.go`, `mobile/main.go`) (Issue #15):

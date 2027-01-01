@@ -1,8 +1,10 @@
 # Status — Soryvu
 
-1 Januari 2027 · Rilis publik `v0.6.1` (Windows x64 & Android ARM64)
+1 Januari 2027 · Rilis publik `v0.6.2` (Windows x64 & Android ARM64)
 
 ## Rencana
+
+**Selesai · v0.6.2** — Tab baru **`Speaker`** dengan kontrol L/R/Stereo/Mono per perangkat (Opsi C Hybrid), tombol **`Uji`** ping 220 ms, **`Tukar L ⇄ R`**, persistensi kanal di `calibration.json`, indikator kanal host di Android, serta perbaikan UI/UX desktop P0–P2 (Issue #15, PR #16).
 
 **Selesai · v0.6.1** — Penyimpanan profil kalibrasi atomik (`fsync` + `rename`), key `lastErrorMs` stabil (`ProfileID`), **Ekspor/Impor JSON**, installer Windows **`C:\Program Files\Soryvu`** (`scripts/soryvu-installer.nsi`, `HKLM` 64-bit, UAC), dan nama Android **`Soryvu`** (PR #13).
 
