@@ -35,8 +35,9 @@ func (m *playback) feed(r *Receiver, f Packet, shift int64) {
 	t := m.t
 	t.mu.Lock()
 	t.clock = shift - f.HostLag
-	// Keep the follow() reference aligned with timeline.Read's +40 ms lookahead.
-	t.follow(time.Now().UnixMilli()+t.clock+40, pos)
+	// m.p.Position() tracks what the mixer has actually played, so compare it
+	// against the live wall clock without double-counting Read's +40 ms lookahead.
+	t.follow(time.Now().UnixMilli()+t.clock, pos)
 	t.queue = append(t.queue, f)
 	if len(t.queue) > 56 {
 		t.queue[0] = Packet{}

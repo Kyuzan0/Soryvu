@@ -2,6 +2,7 @@ package lan
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"io"
 	"math"
@@ -107,5 +108,122 @@ func TestWarmupClockCollectsSamples(t *testing.T) {
 	}
 	if math.Abs(cf.offset-25) > 5 {
 		t.Fatalf("expected warmup offset near +25 ms, got %.2f", cf.offset)
+	}
+}
+
+func TestFollowWithoutDoubleLookaheadStaysNeutral(t *testing.T) {
+	// Simulate steady live playback where Read() keeps t.next 40 ms ahead of
+	// wall+clock and Position() trails decoded frames by that 40 ms lookahead.
+	const wallMS int64 = 10000
+	d := timeline{
+		rate:     48000,
+		channels: 2,
+		decoded:  480 * 100,                  // 1000 ms decoded
+		next:     (wallMS + 40) * 48,         // Read() +40 ms lookahead
+	}
+	pos := 960 * time.Millisecond // heard = decoded - 40 ms lookahead
+
+	// Without double-counting +40 ms, advance(480) stays neutral (480).
+	d.follow(wallMS, pos)
+	if n := d.advance(480); n != 480 {
+		t.Fatalf("advance without double +40ms = %d, want 480", n)
+	}
+
+	// Double-counting +40 ms reproduces the regression (clamped to 484).
+	dBad := timeline{
+		rate:     48000,
+		channels: 2,
+		decoded:  480 * 100,
+		next:     (wallMS + 40) * 48,
+	}
+	dBad.follow(wallMS+40, pos)
+	if n := dBad.advance(480); n <= 480 {
+		t.Fatalf("expected double-counted +40ms to trigger drift correction, got %d", n)
+	}
+}
+
+func TestStreamHeartbeatDoesNotBlockFrames(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	pr, pw := io.Pipe()
+	hbStarted := make(chan struct{})
+	var hbCalls int
+	client := &http.Client{Transport: syncRoundTrip(func(r *http.Request) (*http.Response, error) {
+		if strings.HasPrefix(r.URL.Path, "/stream") {
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       pr,
+				Header:     make(http.Header),
+			}, nil
+		}
+		hbCalls++
+		if hbCalls > 5 {
+			if hbCalls == 6 {
+				close(hbStarted)
+			}
+			select {
+			case <-r.Context().Done():
+				return nil, r.Context().Err()
+			case <-time.After(300 * time.Millisecond):
+			}
+		}
+		b, _ := json.Marshal(Packet{Mode: "live", Epoch: 1, Now: time.Now().UnixMilli()})
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Body:       io.NopCloser(strings.NewReader(string(b))),
+			Header:     make(http.Header),
+		}, nil
+	})}
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r := &Receiver{}
+		var cf clockFilter
+		var pl playback
+		r.stream(ctx, "https://127.0.0.1:4318", "k", 1, &cf, &pl, client)
+	}()
+
+	// Wait until the first post-warmup heartbeat is actively blocked.
+	select {
+	case <-hbStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("heartbeat never started")
+	}
+
+	// Write 10 frames (> channel buffer 4) synchronously while heartbeat is blocked.
+	// Using an out-of-window timestamp avoids opening audio hardware while still
+	// proving the main select loop drains frames without waiting for HTTP.
+	wrote := make(chan error, 1)
+	go func() {
+		var rec [recordSize]byte
+		staleAt := uint64(time.Now().UnixMilli() - 5000)
+		for i := uint32(1); i <= 10; i++ {
+			binary.LittleEndian.PutUint32(rec[:4], i)
+			binary.LittleEndian.PutUint64(rec[4:12], staleAt)
+			if _, err := pw.Write(rec[:]); err != nil {
+				wrote <- err
+				return
+			}
+		}
+		wrote <- nil
+	}()
+
+	select {
+	case err := <-wrote:
+		if err != nil {
+			t.Fatalf("pipe write failed: %v", err)
+		}
+	case <-time.After(150 * time.Millisecond):
+		t.Fatal("frame consumption stalled while heartbeat HTTP request was blocked")
+	}
+
+	cancel()
+	pw.Close()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("stream() did not exit promptly after cancel")
 	}
 }

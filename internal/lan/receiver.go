@@ -387,9 +387,61 @@ func (r *Receiver) stream(parent context.Context, url, key string, epoch int, cl
 			}
 		}
 	}()
-	tick := time.NewTicker(500 * time.Millisecond)
-	defer tick.Stop()
-	lastData := time.Now()
+	var clockShift atomic.Int64
+	clockShift.Store(int64(math.Round(clock.offset)))
+	var lastData atomic.Int64
+	lastData.Store(time.Now().UnixMilli())
+	hbDone := make(chan struct{})
+	go func() {
+		defer close(hbDone)
+		tick := time.NewTicker(500 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-tick.C:
+				req, err := http.NewRequestWithContext(ctx, "POST", url+"/frame?push=1", nil)
+				if err != nil {
+					cancel()
+					return
+				}
+				req.Header.Set("X-Soryvu", "1")
+				req.Header.Set("X-Session", key)
+				start := time.Now()
+				res, e := client.Do(req)
+				if e != nil {
+					cancel()
+					return
+				}
+				if res.StatusCode == http.StatusForbidden {
+					res.Body.Close()
+					r.setStatus(Disconnected, "Ditolak atau sesi berakhir")
+					cancel()
+					return
+				}
+				if res.StatusCode != http.StatusOK {
+					res.Body.Close()
+					r.setStatus(Reconnecting, "Menyambung ulang audio")
+					cancel()
+					return
+				}
+				var f Packet
+				e = json.NewDecoder(io.LimitReader(res.Body, 2048)).Decode(&f)
+				res.Body.Close()
+				if e != nil || f.Epoch != epoch || f.Mode != "live" || (f.Seq > 0 && time.Since(time.UnixMilli(lastData.Load())) > 2*time.Second) {
+					r.setStatus(Reconnecting, "Menyambung ulang audio")
+					cancel()
+					return
+				}
+				clockShift.Store(clock.observe(f.Now, start.UnixMilli(), float64(time.Since(start).Microseconds())/1000))
+			}
+		}
+	}()
+	defer func() {
+		cancel()
+		<-hbDone
+	}()
 	for {
 		select {
 		case <-ctx.Done():
@@ -398,39 +450,12 @@ func (r *Receiver) stream(parent context.Context, url, key string, epoch int, cl
 			if !ok {
 				return
 			}
-			shift := int64(math.Round(clock.offset))
+			shift := clockShift.Load()
 			if d := p.At - time.Now().UnixMilli() - shift; d < -10 || d > 500 {
 				continue
 			}
-			lastData = time.Now()
+			lastData.Store(time.Now().UnixMilli())
 			player.feed(r, p, shift)
-		case <-tick.C:
-			req, _ := http.NewRequestWithContext(ctx, "POST", url+"/frame?push=1", nil)
-			req.Header.Set("X-Soryvu", "1")
-			req.Header.Set("X-Session", key)
-			start := time.Now()
-			res, e := client.Do(req)
-			if e != nil {
-				return
-			}
-			if res.StatusCode == http.StatusForbidden {
-				res.Body.Close()
-				r.setStatus(Disconnected, "Ditolak atau sesi berakhir")
-				return
-			}
-			if res.StatusCode != http.StatusOK {
-				res.Body.Close()
-				r.setStatus(Reconnecting, "Menyambung ulang audio")
-				return
-			}
-			var f Packet
-			e = json.NewDecoder(io.LimitReader(res.Body, 2048)).Decode(&f)
-			res.Body.Close()
-			if e != nil || f.Epoch != epoch || f.Mode != "live" || (f.Seq > 0 && time.Since(lastData) > 2*time.Second) {
-				r.setStatus(Reconnecting, "Menyambung ulang audio")
-				return
-			}
-			clock.observe(f.Now, start.UnixMilli(), float64(time.Since(start).Microseconds())/1000)
 		}
 	}
 }
