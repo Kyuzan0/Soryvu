@@ -10,6 +10,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"soryvu/internal/audio"
+	"soryvu/internal/devices"
 	"soryvu/internal/lan"
 	"soryvu/internal/update"
 )
@@ -39,6 +40,8 @@ type network struct {
 	cal                                                                   *calUI
 	speakers                                                              *speakersUI
 	confirm                                                               *confirmModal
+	installID, deviceName                                                 string
+	reconnect                                                             *devices.FileReconnectStore
 	start                                                                 time.Time
 }
 
@@ -63,8 +66,12 @@ func availableOutputNames() []string {
 func networkUI() *network {
 	ips := availableIPs()
 	addr := ips[0]
+	id, name := devices.LoadOrCreateIdentity("Soryvu Desktop")
 	str := func(v string) *ui.Signal[string] { return ui.NewSignal(v) }
 	return &network{
+		installID:     id,
+		deviceName:    name,
+		reconnect:     devices.NewFileReconnectStore(),
 		visible:       ui.NewSignal(false),
 		liveOn:        ui.NewSignal(false),
 		hosting:       ui.NewSignal(false),
@@ -182,7 +189,10 @@ func (a *app) connect() {
 		a.setLine("warning", "Putuskan koneksi lama terlebih dahulu.")
 		return
 	}
-	r, e := lan.Join(a.remote.Peek())
+	r, e := lan.JoinWithOptions(a.remote.Peek(), lan.JoinOptions{
+		Identity: &lan.CalHello{ID: a.installID, Name: a.deviceName},
+		Store:    a.reconnect,
+	})
 	if e != nil {
 		a.setLine("error", e.Error())
 		return

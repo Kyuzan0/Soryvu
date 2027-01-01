@@ -8,6 +8,38 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.6.5] - 2027-01-02
+
+### Added
+
+- Registri perangkat tersimpan (`Soryvu/devices.json` lewat paket baru `internal/devices`): menyimpan identitas, nama, alias kustom, kanal L/R terakhir, trim referensi, dan waktu terakhir terlihat secara per-perangkat (dipisahkan dari token autentikasi reconnect).
+- Bagian **Perangkat Tersimpan (Offline)** di tab **Speaker**: edit **Alias**, atur **Kanal default** L/R, dan **Hapus** riwayat perangkat (dengan modal konfirmasi).
+- Identitas persisten (`device.id`) & `FileReconnectStore` (`reconnect.json`) untuk mode **Speaker LAN** desktop (`JoinWithOptions`), serta persistensi setelan lokal Android (`mobile-prefs.json`: `volume`, `trim`, `channel`).
+
+### Changed
+
+- Kartu **Kalibrasi Otomatis** kini selalu tampil di halaman **Host LAN** di luar mode **Sinkron PC + HP**, disertai banner info syarat (hubungkan minimal 1 speaker & aktifkan mode Sinkron) dan penonaktifan aman tombol **Mulai kalibrasi** / **Terapkan profil** saat belum siap.
+
+### Fixed
+
+- `SwapChannels()` kini memanggil `h.updateTrustedMetaLocked(p)` sehingga hasil **Tukar L ⇄ R** tetap bertahan saat speaker menyambung ulang.
+- Kanal L/R terakhir dan alias speaker kini otomatis dipulihkan saat speaker diizinkan di seluruh mode (`Siarkan sistem`, `Sinkron PC + HP`, dan WAV).
+
+### Added
+
+- Registri perangkat tersimpan (`Soryvu/devices.json` lewat paket baru `internal/devices`): menyimpan identitas, nama, alias kustom, kanal L/R terakhir, trim referensi, dan waktu terakhir terlihat secara per-perangkat (dipisahkan dari token autentikasi reconnect).
+- Bagian **Perangkat Tersimpan (Offline)** di tab **Speaker**: edit **Alias**, atur **Kanal default** L/R, dan **Hapus** riwayat perangkat (dengan modal konfirmasi).
+- Identitas persisten (`device.id`) & `FileReconnectStore` (`reconnect.json`) untuk mode **Speaker LAN** desktop (`JoinWithOptions`), serta persistensi setelan lokal Android (`mobile-prefs.json`: `volume`, `trim`, `channel`).
+
+### Changed
+
+- Kartu **Kalibrasi Otomatis** kini selalu tampil di halaman **Host LAN** di luar mode **Sinkron PC + HP**, disertai banner info syarat (hubungkan minimal 1 speaker & aktifkan mode Sinkron) dan penonaktifan aman tombol **Mulai kalibrasi** / **Terapkan profil** saat belum siap.
+
+### Fixed
+
+- `SwapChannels()` kini memanggil `h.updateTrustedMetaLocked(p)` sehingga hasil **Tukar L ⇄ R** tetap bertahan saat speaker menyambung ulang.
+- Kanal L/R terakhir dan alias speaker kini otomatis dipulihkan saat speaker diizinkan di seluruh mode (`Siarkan sistem`, `Sinkron PC + HP`, dan WAV).
+
 ## [0.6.4] - 2027-01-02
 
 ### Added

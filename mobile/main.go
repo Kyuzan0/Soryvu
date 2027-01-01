@@ -185,6 +185,7 @@ type mobile struct {
 	confirmLabel                       *ui.Signal[string]
 	confirmAction                      func()
 	installID, deviceName              string
+	prefsPath                          string
 	reconnect                          *fileReconnectStore
 	userPaused, interrupted, announced bool
 	published                          mygo.PlaybackState
@@ -219,9 +220,12 @@ func loadOrCreateDeviceIdentity() (id, name string) {
 
 func newMobile() *mobile {
 	id, name := loadOrCreateDeviceIdentity()
+	prefsPath, _ := mobilePrefsPath()
+	prefs := loadMobilePrefs(prefsPath)
 	return &mobile{
 		installID:       id,
 		deviceName:      name,
+		prefsPath:       prefsPath,
 		reconnect:       newFileReconnectStore(),
 		updates:         update.New(),
 		visible:         ui.NewSignal(false),
@@ -230,15 +234,15 @@ func newMobile() *mobile {
 		hosting:         ui.NewSignal(false),
 		hasPending:      ui.NewSignal(false),
 		hostInfo:        ui.NewSignal(""),
-		channel:         ui.NewSignal(0),
+		channel:         ui.NewSignal(prefs.Channel),
 		address:         ui.NewSignal(""),
 		status:          ui.NewSignal("Di host, tekan Tampilkan 60 dtk. Lalu pilih Cari host."),
 		statusKind:      ui.NewSignal("info"),
 		connected:       ui.NewSignal(false),
 		paused:          ui.NewSignal(false),
 		copied:          ui.NewSignal(false),
-		volume:          ui.NewSignal(.5),
-		trim:            ui.NewSignal(0.0),
+		volume:          ui.NewSignal(prefs.Volume),
+		trim:            ui.NewSignal(prefs.Trim),
 		autoTrimText:    ui.NewSignal(""),
 		hostChannelText: ui.NewSignal(""),
 		confirmOpen:     ui.NewSignal(false),
@@ -740,21 +744,37 @@ func (m *mobile) view() {
 		})
 	})
 
-	ui.Watch(func() float64 { return m.volume.Get() }, func(v, _ float64) {
+	saveCurrentPrefs := func() {
+		saveMobilePrefs(m.prefsPath, mobilePrefs{
+			Volume:  m.volume.Peek(),
+			Trim:    m.trim.Peek(),
+			Channel: m.channel.Peek(),
+		})
+	}
+	ui.Watch(func() float64 { return m.volume.Get() }, func(v, prev float64) {
 		if m.receiver != nil {
 			m.receiver.Volume(int(v * 100))
 		} else if m.track != nil {
 			m.track.Player.SetVolume(v)
 		}
+		if v != prev {
+			saveCurrentPrefs()
+		}
 	})
-	ui.Watch(func() float64 { return m.trim.Get() }, func(v, _ float64) {
+	ui.Watch(func() float64 { return m.trim.Get() }, func(v, prev float64) {
 		if m.receiver != nil {
 			m.receiver.Delay(int(v))
 		}
+		if v != prev {
+			saveCurrentPrefs()
+		}
 	})
-	ui.Watch(func() int { return m.channel.Get() }, func(v, _ int) {
+	ui.Watch(func() int { return m.channel.Get() }, func(v, prev int) {
 		if m.receiver != nil {
 			m.receiver.Channel(v)
+		}
+		if v != prev {
+			saveCurrentPrefs()
 		}
 	})
 	m.updates.Dialogs()
