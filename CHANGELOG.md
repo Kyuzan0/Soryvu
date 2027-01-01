@@ -8,6 +8,30 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.6.4] - 2027-01-02
+
+### Added
+
+- Manajemen **Profil Kalibrasi Tersimpan** multi-profil di **Pengaturan**: simpan profil bernama (`Name`), pilih profil aktif (`ui.Select`), perbarui nama/trim/kanal L/R, hapus dengan modal konfirmasi, dan impor multi-profil JSON.
+- Pencatatan `LastProfileID` otomatis di `calibration.json` beserta pemuatan profil terakhir saat startup (`LoadProfilesSafe()`).
+
+### Fixed
+
+- Profil kalibrasi terverifikasi (`NeedsConfirm == false`) kini otomatis diterapkan sekali saat perangkat cocok (`matchKey` terurut), dan tombol **Terapkan profil** selalu tersedia.
+- `hostCalDriver.RevertTrim()` dan `restoreCalibration()` kini memulihkan trim aktif peer (`initialPeerActive`) alih-alih menghapusnya ke `0`.
+- Validasi kesesuaian perangkat (`profileMatchesActive()`) sebelum `Perbarui` menimpa trim/kanal, peringatan ketidakcocokan pada `applySavedProfile()`, rollback `c.store` bila `Save()` gagal (`saveStoreWithRollback()`), serta pencadangan otomatis `.corrupt-*` untuk file `calibration.json` rusak.
+
+### Added
+
+- Manajemen **Profil Kalibrasi Tersimpan** multi-profil di **Pengaturan**: simpan profil bernama (`Name`), pilih profil aktif (`ui.Select`), perbarui nama/trim/kanal L/R, hapus dengan modal konfirmasi, dan impor multi-profil JSON.
+- Pencatatan `LastProfileID` otomatis di `calibration.json` beserta pemuatan profil terakhir saat startup (`LoadProfilesSafe()`).
+
+### Fixed
+
+- Profil kalibrasi terverifikasi (`NeedsConfirm == false`) kini otomatis diterapkan sekali saat perangkat cocok (`matchKey` terurut), dan tombol **Terapkan profil** selalu tersedia.
+- `hostCalDriver.RevertTrim()` dan `restoreCalibration()` kini memulihkan trim aktif peer (`initialPeerActive`) alih-alih menghapusnya ke `0`.
+- Validasi kesesuaian perangkat (`profileMatchesActive()`) sebelum `Perbarui` menimpa trim/kanal, peringatan ketidakcocokan pada `applySavedProfile()`, rollback `c.store` bila `Save()` gagal (`saveStoreWithRollback()`), serta pencadangan otomatis `.corrupt-*` untuk file `calibration.json` rusak.
+
 ## [0.6.3] - 2027-01-02
 
 ### Added
