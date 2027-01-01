@@ -118,11 +118,19 @@ func TestReconnectTokenLifecycleFixedTTLAndRevoke(t *testing.T) {
 	// Fixed TTL MUST NOT be extended by leave, reconnect, hello, or channel changes.
 	_ = sendHello(h, j2.Key, CalHello{ID: spoofID, Name: "I2216-Renamed", RouteID: "bt", SupportsTrim: true})
 	_ = h.SetPeerChannel(j2.Code, ChannelLeft)
+	// SwapChannels must also update trusted metadata so L/R survives reconnect.
+	if swapped := h.SwapChannels(); swapped != 1 {
+		t.Fatalf("SwapChannels() = %d, want 1", swapped)
+	}
 	h.mu.Lock()
 	afterExp := h.trusted[digest].expiresAt
+	afterCh := h.trusted[digest].channel
 	h.mu.Unlock()
 	if !afterExp.Equal(origExp) {
 		t.Fatalf("fixed expiry shifted: got %v, want %v", afterExp, origExp)
+	}
+	if afterCh != ChannelRight {
+		t.Fatalf("trusted channel after SwapChannels = %d, want %d", afterCh, ChannelRight)
 	}
 
 	// Overlapping reconnect replaces old active peer so no duplicate card appears.

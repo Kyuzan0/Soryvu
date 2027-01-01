@@ -957,111 +957,121 @@ func (a *app) savedProfilesCard() {
 
 func (a *app) calibrationCard() {
 	c := a.cal
-	ui.Show(a.monitorOn, func() {
-		card(func() {
-			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
-				ui.Icon(iconMic).Style(s.Width(16), s.Height(16), s.TextColor(colorAccent))
-				sectionLabel("KALIBRASI OTOMATIS (BETA · v0.6)")
+	canCalibrate := func() bool { return a.monitorOn.Get() && a.peerCount.Get() > 0 }
+	card(func() {
+		ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+			ui.Icon(iconMic).Style(s.Width(16), s.Height(16), s.TextColor(colorAccent))
+			sectionLabel("KALIBRASI OTOMATIS (BETA · v0.6)")
+		})
+		ui.Show(func() bool { return !canCalibrate() && !c.running.Get() }, func() {
+			ui.Row().Style(s.Width(s.Fill), s.PaddingX(12), s.PaddingY(8), s.Radius(6), s.Background(colorInfoBg), s.BorderWidth(1), s.BorderColor(colorInfoBorder), s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Icon(iconInfo).Style(s.Width(14), s.Height(14), s.TextColor(colorInfoText), s.Shrink(0))
+				ui.Text(func() string {
+					if !a.hosting.Get() || a.peerCount.Get() == 0 {
+						return "Untuk mulai kalibrasi, hubungkan minimal 1 speaker lalu aktifkan mode Sinkron PC + HP."
+					}
+					return "Untuk mulai kalibrasi, aktifkan mode Sinkron PC + HP terlebih dahulu."
+				}).Style(s.FontSize(12), s.TextColor(colorInfoText), s.Grow(1), s.Shrink(1))
 			})
-			infoBar(c.statusKind, c.status)
+		})
+		infoBar(c.statusKind, c.status)
 
-			settingsRow("Mikrofon pengukuran", "Hanya aktif selama kalibrasi & disimpan di RAM (CABLE Output dikecualikan).", func() {
-				ui.Select(c.micName, func() []string {
-					_ = c.micVer.Get()
-					return c.micChoices()
-				}).Label("Mikrofon").Disabled(c.running).Style(s.MinWidth(210))
-				ui.Button("Muat ulang").Style(secondaryBtnStyle()).Disabled(c.running).OnClick(c.refreshMics)
-			})
+		settingsRow("Mikrofon pengukuran", "Hanya aktif selama kalibrasi & disimpan di RAM (CABLE Output dikecualikan).", func() {
+			ui.Select(c.micName, func() []string {
+				_ = c.micVer.Get()
+				return c.micChoices()
+			}).Label("Mikrofon").Disabled(c.running).Style(s.MinWidth(210))
+			ui.Button("Muat ulang").Style(secondaryBtnStyle()).Disabled(c.running).OnClick(c.refreshMics)
+		})
 
-			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-				ui.Show(c.running, func() {
-					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-						ui.Button("Batal").Style(dangerBtnStyle()).OnClick(c.stop)
+		ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
+			ui.Show(c.running, func() {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Button("Batal").Style(dangerBtnStyle()).OnClick(c.stop)
+				})
+			}, func() {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Button("Mulai kalibrasi").Style(primaryBtnStyle()).Disabled(func() bool { return !canCalibrate() }).OnClick(a.startCalibration)
+					ui.Show(func() bool { return c.hasResult.Get() && !c.profileSaved.Get() }, func() {
+						ui.Button("Simpan profil").Style(secondaryBtnStyle()).OnClick(a.saveCalibrationProfile)
 					})
-				}, func() {
-					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-						ui.Button("Mulai kalibrasi").Style(primaryBtnStyle()).OnClick(a.startCalibration)
-						ui.Show(func() bool { return c.hasResult.Get() && !c.profileSaved.Get() }, func() {
-							ui.Button("Simpan profil").Style(secondaryBtnStyle()).OnClick(a.saveCalibrationProfile)
-						})
-						ui.Show(c.hasResult, func() {
-							ui.Button("Pulihkan").Style(secondaryBtnStyle()).OnClick(func() {
-								a.confirm.ask(
-									"Pulihkan koreksi awal?",
-									"Seluruh koreksi waktu pada PC dan HP akan dikembalikan ke nilai sebelum kalibrasi.",
-									"Pulihkan",
-									false,
-									a.restoreCalibration,
-								)
-							})
+					ui.Show(c.hasResult, func() {
+						ui.Button("Pulihkan").Style(secondaryBtnStyle()).OnClick(func() {
+							a.confirm.ask(
+								"Pulihkan koreksi awal?",
+								"Seluruh koreksi waktu pada PC dan HP akan dikembalikan ke nilai sebelum kalibrasi.",
+								"Pulihkan",
+								false,
+								a.restoreCalibration,
+							)
 						})
 					})
-					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-						ui.Show(func() bool { return c.hasProfile.Get() && !c.hasResult.Get() }, func() {
-							ui.Button("Terapkan profil").Style(secondaryBtnStyle()).OnClick(a.applySavedProfile)
-						})
-						ui.Show(func() bool { return c.hasResult.Get() || c.hasProfile.Get() }, func() {
-							ui.Button("Ekspor JSON").Style(secondaryBtnStyle()).OnClick(a.exportCalibrationResult)
-						})
-						ui.Button("Impor JSON").Style(secondaryBtnStyle()).OnClick(a.importCalibrationProfile)
-						ui.Show(c.hasProfile, func() {
-							ui.Button("Hapus profil").Style(dangerBtnStyle()).OnClick(func() {
-								a.confirm.ask(
-									"Hapus profil kalibrasi?",
-									"Profil tersimpan akan dihapus permanen dari komputer ini dan trim otomatis di HP akan dibersihkan.",
-									"Hapus profil",
-									true,
-									a.deleteCalibrationProfile,
-								)
-							})
+				})
+				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Show(func() bool { return c.hasProfile.Get() && !c.hasResult.Get() }, func() {
+						ui.Button("Terapkan profil").Style(secondaryBtnStyle()).Disabled(func() bool { return !canCalibrate() }).OnClick(a.applySavedProfile)
+					})
+					ui.Show(func() bool { return c.hasResult.Get() || c.hasProfile.Get() }, func() {
+						ui.Button("Ekspor JSON").Style(secondaryBtnStyle()).OnClick(a.exportCalibrationResult)
+					})
+					ui.Button("Impor JSON").Style(secondaryBtnStyle()).OnClick(a.importCalibrationProfile)
+					ui.Show(c.hasProfile, func() {
+						ui.Button("Hapus profil").Style(dangerBtnStyle()).OnClick(func() {
+							a.confirm.ask(
+								"Hapus profil kalibrasi?",
+								"Profil tersimpan akan dihapus permanen dari komputer ini dan trim otomatis di HP akan dibersihkan.",
+								"Hapus profil",
+								true,
+								a.deleteCalibrationProfile,
+							)
 						})
 					})
 				})
 			})
+		})
 
-			ui.Show(c.hasProfile, func() {
-				if c.storePath != "" {
-					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
-						ui.Text("Profil lokal: "+filepath.Base(c.storePath)).Style(s.FontSize(11), s.TextColor(colorTextCaption))
-						ui.Button("Buka folder").Style(secondaryBtnStyle(), s.Height(26), s.PaddingX(10)).OnClick(a.openCalibrationFolder)
+		ui.Show(c.hasProfile, func() {
+			if c.storePath != "" {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
+					ui.Text("Profil lokal: "+filepath.Base(c.storePath)).Style(s.FontSize(11), s.TextColor(colorTextCaption))
+					ui.Button("Buka folder").Style(secondaryBtnStyle(), s.Height(26), s.PaddingX(10)).OnClick(a.openCalibrationFolder)
+				})
+			}
+		})
+
+		ui.Show(c.lipSyncWarn, func() {
+			ui.Row().Style(s.Width(s.Fill), s.PaddingX(12), s.PaddingY(8), s.Radius(6), s.Background(colorWarnBg), s.BorderWidth(1), s.BorderColor(colorWarnBorder), s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Icon(iconWarning).Style(s.Width(14), s.Height(14), s.TextColor(colorWarnText))
+				ui.Text(func() string {
+					return fmt.Sprintf("Total latensi efektif ~%d ms — cocok untuk musik, tetapi bisa terasa telat untuk lip-sync video atau game.", c.effectiveMS.Get())
+				}).Style(s.FontSize(12), s.TextColor(colorWarnText), s.Grow(1), s.Shrink(1))
+			})
+		})
+
+		ui.Show(c.hasResult, func() {
+			dividerLine()
+			ui.Show(func() bool { return c.manualNote.Get() != "" }, func() {
+				ui.Text(func() string { return c.manualNote.Get() }).Style(s.FontSize(12), s.TextColor(colorWarnText))
+			})
+			ui.Dynamic(func() {
+				rows := *c.rows.Get()
+				if len(rows) == 0 {
+					return
+				}
+				ui.Row().Style(s.Width(s.Fill), s.PaddingBottom(4), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorDivider)).Children(func() {
+					ui.Text("PERANGKAT").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colorTextCaption), s.Grow(1), s.Shrink(1))
+					ui.Text("AWAL").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colorTextCaption), s.Width(86))
+					ui.Text("TRIM").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colorTextCaption), s.Width(76))
+					ui.Text("UJI").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colorTextCaption), s.Width(76))
+				})
+				for _, r := range rows {
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.PaddingY(6), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorDivider)).Children(func() {
+						ui.Text(r.name+" · "+r.mode).Style(s.FontSize(12), s.TextColor(colorText), s.Grow(1), s.Shrink(1))
+						ui.Text(r.baseline).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(colorTextMuted), s.Width(86))
+						ui.Text(r.trim).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.FontFeatures("tnum"), s.TextColor(colorText), s.Width(76))
+						ui.Text(r.verified).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.FontFeatures("tnum"), s.TextColor(colorAccent), s.Width(76))
 					})
 				}
-			})
-
-			ui.Show(c.lipSyncWarn, func() {
-				ui.Row().Style(s.Width(s.Fill), s.PaddingX(12), s.PaddingY(8), s.Radius(6), s.Background(colorWarnBg), s.BorderWidth(1), s.BorderColor(colorWarnBorder), s.Gap(8), s.Align(s.Center)).Children(func() {
-					ui.Icon(iconWarning).Style(s.Width(14), s.Height(14), s.TextColor(colorWarnText))
-					ui.Text(func() string {
-						return fmt.Sprintf("Total latensi efektif ~%d ms — cocok untuk musik, tetapi bisa terasa telat untuk lip-sync video atau game.", c.effectiveMS.Get())
-					}).Style(s.FontSize(12), s.TextColor(colorWarnText), s.Grow(1), s.Shrink(1))
-				})
-			})
-
-			ui.Show(c.hasResult, func() {
-				dividerLine()
-				ui.Show(func() bool { return c.manualNote.Get() != "" }, func() {
-					ui.Text(func() string { return c.manualNote.Get() }).Style(s.FontSize(12), s.TextColor(colorWarnText))
-				})
-				ui.Dynamic(func() {
-					rows := *c.rows.Get()
-					if len(rows) == 0 {
-						return
-					}
-					ui.Row().Style(s.Width(s.Fill), s.PaddingBottom(4), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorDivider)).Children(func() {
-						ui.Text("PERANGKAT").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colorTextCaption), s.Grow(1), s.Shrink(1))
-						ui.Text("AWAL").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colorTextCaption), s.Width(86))
-						ui.Text("TRIM").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colorTextCaption), s.Width(76))
-						ui.Text("UJI").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colorTextCaption), s.Width(76))
-					})
-					for _, r := range rows {
-						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.PaddingY(6), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorDivider)).Children(func() {
-							ui.Text(r.name+" · "+r.mode).Style(s.FontSize(12), s.TextColor(colorText), s.Grow(1), s.Shrink(1))
-							ui.Text(r.baseline).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(colorTextMuted), s.Width(86))
-							ui.Text(r.trim).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.FontFeatures("tnum"), s.TextColor(colorText), s.Width(76))
-							ui.Text(r.verified).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.FontFeatures("tnum"), s.TextColor(colorAccent), s.Width(76))
-						})
-					}
-				})
 			})
 		})
 	})

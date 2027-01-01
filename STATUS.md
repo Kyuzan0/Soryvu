@@ -4,6 +4,8 @@
 
 ## Rencana
 
+**Selesai · v0.6.5** — Registri perangkat tersimpan (`internal/devices`, `devices.json`, alias & kanal default offline di tab **Speaker**), identitas & reconnect store desktop **Speaker LAN**, persistensi preferensi lokal Android (`mobile-prefs.json`), perbaikan `SwapChannels()` sync metadata trusted, dan kartu **Kalibrasi Otomatis** selalu tampil di luar mode Sinkron dengan info syarat speaker tersambung.
+
 **Selesai · v0.6.4** — Perbaikan alur kalibrasi (auto-apply profil cocok, pemulihan trim peer akurat via `initialPeerActive`, rollback `saveStoreWithRollback()`, validasi `profileMatchesActive()`, recovery `.corrupt-*`) dan manajemen **Profil Kalibrasi Tersimpan** multi-profil (`LastProfileID`, pilih/simpan/perbarui/hapus) di halaman **Pengaturan** (PR #21).
 
 **Selesai · v0.6.3** — Menggabungkan #17 (urutan speaker deterministik), #18 (cleanup updater non-rekursif), #20 (`Host LAN` sebagai halaman awal, badge `PLAY`, `preview_test.go`), aset SVG `e200ebe`, slider **Volume monitor PC**, perbaikan keamanan #19 (token reconnect 192-bit terbitan host, hash SHA-256, TTL tetap 24 jam, tombol **Lupakan**, `JoinWithOptions` + `reconnect.json`), dan migrasi aman #14 (`scripts/soryvu-installer.nsi` tanpa eksekusi biner `%LOCALAPPDATA%` sebagai admin, cek reparse point, verifikasi penghapusan sebelum bersihkan `HKCU`).

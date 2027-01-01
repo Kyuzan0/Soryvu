@@ -112,10 +112,16 @@ func (h *Host) SwapChannels() int {
 		case ChannelLeft:
 			p.Channel = ChannelRight
 			p.cal = h.buildPeerCalLocked(p)
+			if p.hasTrust {
+				h.updateTrustedMetaLocked(p)
+			}
 			changed++
 		case ChannelRight:
 			p.Channel = ChannelLeft
 			p.cal = h.buildPeerCalLocked(p)
+			if p.hasTrust {
+				h.updateTrustedMetaLocked(p)
+			}
 			changed++
 		}
 	}
