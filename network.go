@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os/exec"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -266,7 +267,7 @@ func (a *app) tick() {
 		if pending.Code != "" {
 			a.hasPending.Set(true)
 			label := pending.IP + "  ·  " + pending.Code
-			if pending.Name != "" {
+			if pending.Name != "" && !strings.EqualFold(pending.Name, "localhost") {
 				label = pending.Name + "  ·  " + label
 			}
 			a.request.Set(label)

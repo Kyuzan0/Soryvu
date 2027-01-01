@@ -107,17 +107,20 @@ func AnalyzeRecording(rec []float64, ref []float64, rate int, turns []Turn, minP
 	var pcObs []obs
 	var peerObs []obs
 	rejected := make(map[string]int)
+	reasons := make(map[string]string)
 
 	for i, turn := range turns {
 		start := int(math.Round(turn.ScheduledMS * float64(rate) / 1000))
 		end := start + int(math.Round(turn.WindowMS*float64(rate)/1000))
 		if start < 0 || end > len(rec) || end-start < len(ref) {
 			rejected[turn.Device]++
+			reasons[turn.Device] = ErrEmptySignal.Error()
 			continue
 		}
 		det, err := EstimateDelay(rec[start:end], ref, rate)
 		if err != nil {
 			rejected[turn.Device]++
+			reasons[turn.Device] = err.Error()
 			continue
 		}
 		o := obs{turnIdx: i, device: turn.Device, diffMS: det.LagMS}
@@ -129,6 +132,9 @@ func AnalyzeRecording(rec []float64, ref []float64, rate int, turns []Turn, minP
 	}
 
 	if len(pcObs) < minPulses {
+		if r := reasons[DefaultPCID]; r != "" {
+			return nil, fmt.Errorf("%w: referensi %s hanya memiliki %d/%d pulsa valid (%s)", ErrTooFewPulses, DefaultPCID, len(pcObs), minPulses, r)
+		}
 		return nil, fmt.Errorf("%w: referensi %s hanya memiliki %d/%d pulsa valid", ErrTooFewPulses, DefaultPCID, len(pcObs), minPulses)
 	}
 
@@ -171,6 +177,9 @@ func AnalyzeRecording(rec []float64, ref []float64, rate int, turns []Turn, minP
 
 	for dev, vals := range rel {
 		if len(vals) < minPulses {
+			if r := reasons[dev]; r != "" {
+				return nil, fmt.Errorf("%w: %s hanya memiliki %d/%d pulsa valid (%s)", ErrTooFewPulses, dev, len(vals), minPulses, r)
+			}
 			return nil, fmt.Errorf("%w: %s hanya memiliki %d/%d pulsa valid", ErrTooFewPulses, dev, len(vals), minPulses)
 		}
 		st, err := Summarize(vals)

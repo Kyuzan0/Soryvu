@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -181,8 +182,10 @@ type mobile struct {
 }
 
 func loadOrCreateDeviceIdentity() (id, name string) {
-	if host, err := os.Hostname(); err == nil && strings.TrimSpace(host) != "" {
+	if host, err := os.Hostname(); err == nil && strings.TrimSpace(host) != "" && !strings.EqualFold(strings.TrimSpace(host), "localhost") {
 		name = strings.TrimSpace(host)
+	} else if out, err := exec.Command("getprop", "ro.product.model").Output(); err == nil && strings.TrimSpace(string(out)) != "" {
+		name = strings.TrimSpace(string(out))
 	} else {
 		name = "Android Speaker"
 	}

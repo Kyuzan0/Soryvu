@@ -143,10 +143,12 @@ func Run(ctx context.Context, driver HostDriver, cfg Config) (*Result, error) {
 		cfg.VerifyRounds = 3
 	}
 	if cfg.TurnMS <= 0 {
-		cfg.TurnMS = 450
+		// Accommodate SharedLead (160 ms) + high-latency Bluetooth/wireless outputs
+		// (e.g. XFW-M18 ~300-400 ms) + 40 ms chirp + mic capture buffer.
+		cfg.TurnMS = 750
 	}
 	if cfg.GuardMS < 0 {
-		cfg.GuardMS = 200
+		cfg.GuardMS = 250
 	}
 	if cfg.WarmupMS <= 0 {
 		cfg.WarmupMS = 2500

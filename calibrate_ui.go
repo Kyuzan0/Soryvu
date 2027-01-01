@@ -291,18 +291,20 @@ func (a *app) startCalibration() {
 
 	initial := map[string]int{lan.CalTargetPC: int(a.monitorDelay.Peek())}
 	targets := []calibrate.Target{{
-		Key:          lan.CalTargetPC,
-		ProfileID:    calibrate.DefaultPCID,
-		Name:         pcName,
-		RouteID:      outDev.ID,
-		Bounds:       calibrate.Bounds{MinMS: -80, MaxMS: 350},
+		Key:       lan.CalTargetPC,
+		ProfileID: calibrate.DefaultPCID,
+		Name:      pcName,
+		RouteID:   outDev.ID,
+		// Reserve ~30 ms headroom above the hard -80 ms localMonitor clamp so
+		// WASAPI jitter cannot trigger crackling/dropouts on PC output.
+		Bounds:       calibrate.Bounds{MinMS: -50, MaxMS: 350},
 		CanAutoApply: true,
 		InitialTrim:  initial[lan.CalTargetPC],
 	}}
 	for _, p := range peers {
 		name := p.Name
-		if name == "" {
-			name = "Speaker " + p.Code
+		if name == "" || strings.EqualFold(name, "localhost") {
+			name = "Speaker " + p.IP
 		}
 		pid := p.InstallID
 		if pid == "" {
