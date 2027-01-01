@@ -59,13 +59,57 @@ FunctionEnd
 
 Function StopRunningApp
   System::Call 'kernel32::SetEnvironmentVariable(t "SORYVU_DIR", t "$INSTDIR\${APP_EXE}")'
-  System::Call 'kernel32::SetEnvironmentVariable(t "SORYVU_OLD", t "$LOCALAPPDATA\Programs\${APP_NAME}\${APP_EXE}")'
-  nsExec::Exec 'powershell.exe -NoProfile -NonInteractive -Command "Get-Process -Name Soryvu -ErrorAction SilentlyContinue | Where-Object { $$_.Path -eq $$env:SORYVU_DIR -or $$_.Path -eq $$env:SORYVU_OLD } | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 400; exit 0"'
+  System::Call 'kernel32::SetEnvironmentVariable(t "SORYVU_OLD", t "$R0\${APP_EXE}")'
+  nsExec::Exec 'powershell.exe -NoProfile -NonInteractive -Command "Get-Process -Name Soryvu -ErrorAction SilentlyContinue | Where-Object { $$_.Path -eq $$env:SORYVU_DIR -or ($$env:SORYVU_OLD -and $$_.Path -eq $$env:SORYVU_OLD) } | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 400; exit 0"'
 FunctionEnd
 
 Function un.StopRunningApp
   System::Call 'kernel32::SetEnvironmentVariable(t "SORYVU_DIR", t "$INSTDIR\${APP_EXE}")'
   nsExec::Exec 'powershell.exe -NoProfile -NonInteractive -Command "Get-Process -Name Soryvu -ErrorAction SilentlyContinue | Where-Object { $$_.Path -eq $$env:SORYVU_DIR } | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 400; exit 0"'
+FunctionEnd
+
+; Detect and cleanly uninstall an older per-user installation under %LOCALAPPDATA%.
+; Subsequent updates overwrite $INSTDIR in place without running this block.
+Function RemoveLegacyPerUserInstall
+  ReadRegStr $R0 HKCU "${UNINSTALL_KEY}" "InstallLocation"
+  StrCmp $R0 "" 0 check_dir
+    IfFileExists "$LOCALAPPDATA\Programs\${APP_NAME}\Uninstall.exe" 0 check_exe
+      StrCpy $R0 "$LOCALAPPDATA\Programs\${APP_NAME}"
+      Goto check_dir
+  check_exe:
+    IfFileExists "$LOCALAPPDATA\Programs\${APP_NAME}\${APP_EXE}" 0 done
+      StrCpy $R0 "$LOCALAPPDATA\Programs\${APP_NAME}"
+
+  check_dir:
+  ; Only migrate when the legacy folder is under %LOCALAPPDATA% and differs from $INSTDIR.
+  StrCmp $R0 $INSTDIR done 0
+  StrLen $R1 "$LOCALAPPDATA\"
+  StrCpy $R2 $R0 $R1
+  StrCmp $R2 "$LOCALAPPDATA\" 0 done
+
+  Call StopRunningApp
+
+  IfFileExists "$R0\Uninstall.exe" 0 cleanup_files
+    DetailPrint "Menghapus instalasi lama di $R0..."
+    ExecWait '"$R0\Uninstall.exe" /S _?=$R0'
+    Delete "$R0\Uninstall.exe"
+    RMDir "$R0"
+    Goto cleanup_meta
+
+  cleanup_files:
+    Delete "$R0\${APP_EXE}"
+    Delete "$R0\icon.png"
+    RMDir "$R0"
+
+  cleanup_meta:
+    SetShellVarContext current
+    Delete "$SMPROGRAMS\${APP_NAME}.lnk"
+    Delete "$DESKTOP\${APP_NAME}.lnk"
+    SetShellVarContext all
+    DeleteRegKey HKCU "${UNINSTALL_KEY}"
+
+  done:
+    StrCpy $R0 ""
 FunctionEnd
 
 Function CreateDesktopShortcut
@@ -76,6 +120,7 @@ FunctionEnd
 Section "Install"
   SetRegView 64
   SetShellVarContext all
+  Call RemoveLegacyPerUserInstall
   Call StopRunningApp
 
   SetOutPath "$INSTDIR"
@@ -95,7 +140,7 @@ Section "Install"
   WriteRegDWORD HKLM "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKLM "${UNINSTALL_KEY}" "NoRepair" 1
 
-  ; Clean up old per-user registration if migrating from %LOCALAPPDATA%\Programs.
+  ; Ensure stale per-user entry does not remain duplicated in Settings > Apps.
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
 SectionEnd
 
@@ -107,6 +152,7 @@ Section "Uninstall"
   Delete "$SMPROGRAMS\${APP_NAME}.lnk"
   Delete "$DESKTOP\${APP_NAME}.lnk"
   DeleteRegKey HKLM "${UNINSTALL_KEY}"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${APP_ID}"
 
   Delete "$INSTDIR\${APP_EXE}"
   Delete "$INSTDIR\icon.png"
