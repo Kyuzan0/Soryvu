@@ -8,6 +8,11 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan ve
 
 ## [Unreleased]
 
+### Fixed
+
+- Menghapus penghitungan ganda `+40 ms` pada pemanggilan `t.follow(time.Now().UnixMilli()+t.clock, pos)` di `internal/lan/playback.go` agar `advance()` tidak terkunci pada koreksi `484 → 480` terus-menerus (mengurangi treble, pitch -0,83%, dan keterlambatan frame mixer) (Issue #7).
+- Memisahkan loop heartbeat HTTP `500 ms` di `internal/lan/receiver.go` ke goroutine terpisah dengan `atomic.Int64` (`clockShift`, `lastData`) sehingga lonjakan latensi HTTP di Wi-Fi tidak memblokir konsumsi paket audio di channel `frames` (Issue #7).
+
 ## [0.5.4] - 2026-12-31
 
 ### Fixed

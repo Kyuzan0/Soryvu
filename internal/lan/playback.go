@@ -20,6 +20,14 @@ func (m *playback) close() {
 		m.t = nil
 	}
 }
+
+// followReference updates the timeline clock and aligns follow() with the
+// live wall clock so Read()'s +40 ms lookahead is never double-counted.
+func (m *playback) followReference(nowMS, shift, hostLag int64, pos time.Duration) {
+	m.t.clock = shift - hostLag
+	m.t.follow(nowMS+m.t.clock, pos)
+}
+
 func (m *playback) feed(r *Receiver, f Packet, shift int64) {
 	if r.Paused() {
 		m.close()
@@ -34,9 +42,7 @@ func (m *playback) feed(r *Receiver, f Packet, shift int64) {
 	pos := m.p.Position()
 	t := m.t
 	t.mu.Lock()
-	t.clock = shift - f.HostLag
-	// Keep the follow() reference aligned with timeline.Read's +40 ms lookahead.
-	t.follow(time.Now().UnixMilli()+t.clock+40, pos)
+	m.followReference(time.Now().UnixMilli(), shift, f.HostLag, pos)
 	t.queue = append(t.queue, f)
 	if len(t.queue) > 56 {
 		t.queue[0] = Packet{}
