@@ -115,30 +115,35 @@ func TestFollowWithoutDoubleLookaheadStaysNeutral(t *testing.T) {
 	// Simulate steady live playback where Read() keeps t.next 40 ms ahead of
 	// wall+clock and Position() trails decoded frames by that 40 ms lookahead.
 	const wallMS int64 = 10000
-	d := timeline{
+	d := &timeline{
 		rate:     48000,
 		channels: 2,
-		decoded:  480 * 100,                  // 1000 ms decoded
-		next:     (wallMS + 40) * 48,         // Read() +40 ms lookahead
+		decoded:  480 * 100,          // 1000 ms decoded
+		next:     (wallMS + 40) * 48, // Read() +40 ms lookahead
 	}
+	m := playback{t: d}
 	pos := 960 * time.Millisecond // heard = decoded - 40 ms lookahead
 
-	// Without double-counting +40 ms, advance(480) stays neutral (480).
-	d.follow(wallMS, pos)
+	// Exercise playback.go's exact reference calculation: advance(480) stays neutral.
+	m.followReference(wallMS, 0, 0, pos)
 	if n := d.advance(480); n != 480 {
-		t.Fatalf("advance without double +40ms = %d, want 480", n)
+		t.Fatalf("advance via playback.followReference = %d, want 480 (double-counted +40ms?)", n)
 	}
 
-	// Double-counting +40 ms reproduces the regression (clamped to 484).
-	dBad := timeline{
+	// Verify shift/hostLag offset propagates cleanly without adding lookahead twice.
+	dShifted := &timeline{
 		rate:     48000,
 		channels: 2,
 		decoded:  480 * 100,
-		next:     (wallMS + 40) * 48,
+		next:     (wallMS + 15 + 40) * 48,
 	}
-	dBad.follow(wallMS+40, pos)
-	if n := dBad.advance(480); n <= 480 {
-		t.Fatalf("expected double-counted +40ms to trigger drift correction, got %d", n)
+	ms := playback{t: dShifted}
+	ms.followReference(wallMS, 25, 10, pos)
+	if ms.t.clock != 15 {
+		t.Fatalf("clock = %d, want 15", ms.t.clock)
+	}
+	if n := dShifted.advance(480); n != 480 {
+		t.Fatalf("shifted advance via playback.followReference = %d, want 480", n)
 	}
 }
 
