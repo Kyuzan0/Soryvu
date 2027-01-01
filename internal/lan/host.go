@@ -26,12 +26,19 @@ const Lead = 800 * time.Millisecond
 const Block = 80 * time.Millisecond
 
 type Peer struct {
-	Code, IP string
-	seen     time.Time
-	allowed  bool
+	Code, IP     string
+	InstallID    string
+	Name         string
+	RouteID      string
+	CanCalibrate bool
+	cal          *CalCommand
+	seen         time.Time
+	allowed      bool
 }
 type Packet struct {
-	Direct         bool `json:"-"`
+	Direct         bool        `json:"-"`
+	Target         string      `json:"-"`
+	Cal            *CalCommand `json:"cal,omitempty"`
 	Now            int64
 	HostLag        int64
 	Epoch          int
@@ -60,6 +67,7 @@ type Host struct {
 	seq            int
 	wake           chan struct{}
 	shared         bool
+	cal            *calState
 }
 
 func Addresses() []string {
@@ -150,6 +158,10 @@ const DirectLead = 55 * time.Millisecond
 const SharedLead = 160 * time.Millisecond
 
 func (h *Host) Push(pcm []byte, end time.Time) Packet {
+	return h.pushPCM(pcm, end, "")
+}
+
+func (h *Host) pushPCM(pcm []byte, end time.Time, target string) Packet {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.mode != "live" || len(pcm) != LiveBytes {
@@ -168,9 +180,9 @@ func (h *Host) Push(pcm []byte, end time.Time) Packet {
 	}
 	at := end.Add(lead - LiveBlock).UnixMilli()
 	if n := len(h.ring); n > 0 {
-		target := h.ring[n-1].At + LiveBlock.Milliseconds()
-		if abs64(at-target) <= 25 {
-			at = target
+		targetAt := h.ring[n-1].At + LiveBlock.Milliseconds()
+		if abs64(at-targetAt) <= 25 {
+			at = targetAt
 		} else {
 			h.epoch++
 			h.ring = nil
@@ -178,7 +190,7 @@ func (h *Host) Push(pcm []byte, end time.Time) Packet {
 		}
 	}
 	h.seq++
-	p := Packet{Seq: h.seq, Epoch: h.epoch, At: at, Rate: 48000, Channels: 2, PCM: append([]byte(nil), pcm...)}
+	p := Packet{Seq: h.seq, Epoch: h.epoch, At: at, Rate: 48000, Channels: 2, Target: target, PCM: append([]byte(nil), pcm...)}
 	h.ring = append(h.ring, p)
 	if len(h.ring) > 24 {
 		h.ring[0] = Packet{}
@@ -335,6 +347,10 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.stream(w, r, key, epoch)
 		return
 	}
+	if r.URL.Path == "/calibrate/hello" {
+		h.handleCalHello(w, r, peer)
+		return
+	}
 	if r.URL.Path != "/frame" {
 		h.mu.Unlock()
 		w.WriteHeader(404)
@@ -355,6 +371,7 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p := h.frame(now, epoch, after)
+	p.Cal = peer.cal
 	if h.mode == "live" && q.Get("push") == "1" {
 		p.PCM = nil
 	}

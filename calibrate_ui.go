@@ -1,0 +1,522 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"soryvu/internal/calibrate"
+	"soryvu/internal/lan"
+)
+
+type calRow struct {
+	name     string
+	mode     string
+	baseline string
+	trim     string
+	verified string
+}
+
+type calUI struct {
+	micName    *ui.Signal[string]
+	micVer     *ui.Signal[int]
+	micDevices []calibrate.MicDevice
+
+	running      *ui.Signal[bool]
+	status       *ui.Signal[string]
+	statusKind   *ui.Signal[string]
+	hasResult    *ui.Signal[bool]
+	hasProfile   *ui.Signal[bool]
+	needsConfirm *ui.Signal[bool]
+	lipSyncWarn  *ui.Signal[bool]
+	effectiveMS  *ui.Signal[int]
+	manualNote   *ui.Signal[string]
+	rows         *ui.Signal[*[]calRow]
+
+	cancel       context.CancelFunc
+	result       *calibrate.Result
+	initialTrims map[string]int
+	savedProfile *calibrate.Profile
+	store        *calibrate.ProfileStore
+	storePath    string
+	lastCheck    time.Time
+}
+
+func newCalUI() *calUI {
+	path, _ := calibrate.DefaultProfilePath()
+	store := &calibrate.ProfileStore{}
+	if path != "" {
+		if loaded, err := calibrate.LoadProfiles(path); err == nil {
+			store = loaded
+		}
+	}
+	mics, _ := calibrate.ListPhysicalMicrophones()
+	micName := "Tidak ada mikrofon fisik"
+	for _, m := range mics {
+		if m.IsDefault {
+			micName = m.Name
+			break
+		}
+	}
+	if micName == "Tidak ada mikrofon fisik" && len(mics) > 0 {
+		micName = mics[0].Name
+	}
+	return &calUI{
+		micName:      ui.NewSignal(micName),
+		micVer:       ui.NewSignal(0),
+		micDevices:   mics,
+		running:      ui.NewSignal(false),
+		status:       ui.NewSignal("Jeda musik sumber, letakkan mikrofon di posisi dengar, lalu klik Mulai kalibrasi."),
+		statusKind:   ui.NewSignal("info"),
+		hasResult:    ui.NewSignal(false),
+		hasProfile:   ui.NewSignal(false),
+		needsConfirm: ui.NewSignal(false),
+		lipSyncWarn:  ui.NewSignal(false),
+		effectiveMS:  ui.NewSignal(calibrate.SharedLeadMS),
+		manualNote:   ui.NewSignal(""),
+		rows:         ui.NewSignal(new([]calRow)),
+		store:        store,
+		storePath:    path,
+	}
+}
+
+func (c *calUI) setStatus(kind, msg string) {
+	c.statusKind.Set(kind)
+	c.status.Set(msg)
+}
+
+func (c *calUI) refreshMics() {
+	mics, err := calibrate.ListPhysicalMicrophones()
+	if err != nil {
+		c.setStatus("error", "Gagal memuat daftar mikrofon: "+err.Error())
+		return
+	}
+	c.micDevices = mics
+	cur := c.micName.Peek()
+	found := false
+	for _, m := range mics {
+		if m.Name == cur {
+			found = true
+			break
+		}
+	}
+	if !found {
+		if len(mics) > 0 {
+			name := mics[0].Name
+			for _, m := range mics {
+				if m.IsDefault {
+					name = m.Name
+					break
+				}
+			}
+			c.micName.Set(name)
+		} else {
+			c.micName.Set("Tidak ada mikrofon fisik")
+		}
+	}
+	c.micVer.Set(c.micVer.Peek() + 1)
+}
+
+func (c *calUI) micChoices() []string {
+	if len(c.micDevices) == 0 {
+		return []string{"Tidak ada mikrofon fisik"}
+	}
+	out := make([]string, len(c.micDevices))
+	for i, m := range c.micDevices {
+		out[i] = m.Name
+	}
+	return out
+}
+
+func (c *calUI) selectedMicID() (string, bool) {
+	name := c.micName.Peek()
+	for _, m := range c.micDevices {
+		if m.Name == name {
+			return m.ID, true
+		}
+	}
+	return "", false
+}
+
+func (c *calUI) stop() {
+	if c.cancel != nil {
+		c.cancel()
+		c.cancel = nil
+	}
+}
+
+type hostCalDriver struct {
+	a *app
+}
+
+func (d hostCalDriver) Begin() {
+	if d.a.h != nil {
+		d.a.h.BeginCalibration()
+	}
+}
+
+func (d hostCalDriver) End() {
+	if d.a.h != nil {
+		d.a.h.EndCalibration()
+	}
+}
+
+func (d hostCalDriver) EnqueuePCM(targetKey string, pcm []byte) {
+	if d.a.h != nil {
+		d.a.h.EnqueueCalibrationPCM(targetKey, pcm)
+	}
+}
+
+func (d hostCalDriver) SetTrim(targetKey, session string, trimMS int, ttl time.Duration) {
+	if targetKey == lan.CalTargetPC {
+		if d.a.monitor != nil {
+			d.a.monitor.Delay(trimMS)
+		}
+		mygo.RunOnMain(func() { d.a.monitorDelay.Set(float64(trimMS)) })
+		return
+	}
+	if d.a.h != nil {
+		d.a.h.SetPeerCalibration(targetKey, session, trimMS, ttl)
+	}
+}
+
+func (d hostCalDriver) RevertTrim(targetKey string, initialTrimMS int) {
+	if targetKey == lan.CalTargetPC {
+		if d.a.monitor != nil {
+			d.a.monitor.Delay(initialTrimMS)
+		}
+		mygo.RunOnMain(func() { d.a.monitorDelay.Set(float64(initialTrimMS)) })
+		return
+	}
+	if d.a.h != nil {
+		d.a.h.ClearPeerCalibration(targetKey)
+	}
+}
+
+func (a *app) checkSavedCalibrationProfile() {
+	c := a.cal
+	if c == nil || c.store == nil || a.h == nil || !a.monitorOn.Peek() || c.running.Peek() {
+		return
+	}
+	if time.Since(c.lastCheck) < 2*time.Second {
+		return
+	}
+	c.lastCheck = time.Now()
+	outDev, err := calibrate.SystemOutputDevice()
+	if err != nil || outDev.ID == "" {
+		return
+	}
+	peers := a.h.ActivePeers()
+	if len(peers) == 0 {
+		c.hasProfile.Set(false)
+		c.needsConfirm.Set(false)
+		c.savedProfile = nil
+		return
+	}
+	peerIDs := make([]string, 0, len(peers))
+	for _, p := range peers {
+		if p.InstallID == "" {
+			// Cannot match profile safely without stable install ID.
+			c.hasProfile.Set(false)
+			c.needsConfirm.Set(false)
+			c.savedProfile = nil
+			return
+		}
+		peerIDs = append(peerIDs, p.InstallID)
+	}
+	prof, ok := c.store.Match(outDev.ID, "shared", calibrate.Rate, peerIDs)
+	if !ok {
+		c.hasProfile.Set(false)
+		c.needsConfirm.Set(false)
+		c.savedProfile = nil
+		return
+	}
+	c.savedProfile = prof
+	c.hasProfile.Set(true)
+	c.needsConfirm.Set(prof.NeedsConfirm)
+}
+
+func (a *app) applySavedProfile() {
+	c := a.cal
+	if c.savedProfile == nil || a.h == nil {
+		return
+	}
+	prof := c.savedProfile
+	if pcTrim, ok := prof.TrimsMS[calibrate.DefaultPCID]; ok {
+		a.monitorDelay.Set(float64(pcTrim))
+		if a.monitor != nil {
+			a.monitor.Delay(pcTrim)
+		}
+	}
+	maxTrim := 0
+	for _, p := range a.h.ActivePeers() {
+		if trim, ok := prof.TrimsMS[p.InstallID]; ok && p.CanCalibrate {
+			a.h.SetPeerCalibration(p.Code, prof.ID, trim, 0)
+			if trim > maxTrim {
+				maxTrim = trim
+			}
+		}
+	}
+	eff := calibrate.SharedLeadMS + max(0, maxTrim)
+	c.effectiveMS.Set(eff)
+	c.lipSyncWarn.Set(eff >= calibrate.LipSyncWarnMS)
+	c.needsConfirm.Set(false)
+	c.setStatus("success", "Profil kalibrasi diterapkan ke PC dan speaker yang mendukung.")
+}
+
+func (a *app) startCalibration() {
+	c := a.cal
+	if c.running.Peek() || a.h == nil || !a.monitorOn.Peek() {
+		return
+	}
+	micID, ok := c.selectedMicID()
+	if !ok {
+		c.setStatus("error", "Pilih mikrofon fisik terlebih dahulu (bukan CABLE Output).")
+		return
+	}
+	peers := a.h.ActivePeers()
+	if len(peers) == 0 {
+		c.setStatus("warning", "Hubungkan minimal satu speaker HP sebelum kalibrasi.")
+		return
+	}
+	outDev, _ := calibrate.SystemOutputDevice()
+	pcName := outDev.Name
+	if pcName == "" {
+		pcName = "Speaker PC"
+	}
+
+	initial := map[string]int{lan.CalTargetPC: int(a.monitorDelay.Peek())}
+	targets := []calibrate.Target{{
+		Key:          lan.CalTargetPC,
+		ProfileID:    calibrate.DefaultPCID,
+		Name:         pcName,
+		RouteID:      outDev.ID,
+		Bounds:       calibrate.Bounds{MinMS: -80, MaxMS: 350},
+		CanAutoApply: true,
+		InitialTrim:  initial[lan.CalTargetPC],
+	}}
+	for _, p := range peers {
+		name := p.Name
+		if name == "" {
+			name = "Speaker " + p.Code
+		}
+		pid := p.InstallID
+		if pid == "" {
+			pid = p.Code
+		}
+		initial[p.Code] = 0
+		targets = append(targets, calibrate.Target{
+			Key:          p.Code,
+			ProfileID:    pid,
+			Name:         name,
+			RouteID:      p.RouteID,
+			Bounds:       calibrate.Bounds{MinMS: -10, MaxMS: 350},
+			CanAutoApply: p.CanCalibrate,
+			InitialTrim:  0,
+		})
+	}
+	c.initialTrims = initial
+	c.hasResult.Set(false)
+	c.manualNote.Set("")
+	c.running.Set(true)
+	c.setStatus("info", "Memulai kalibrasi…")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	c.cancel = cancel
+	go func() {
+		res, err := calibrate.Run(ctx, hostCalDriver{a: a}, calibrate.Config{
+			MicDeviceID:  micID,
+			PCOutputID:   outDev.ID,
+			PCOutputName: pcName,
+			Targets:      targets,
+			OnStatus: func(msg string) {
+				mygo.RunOnMain(func() { c.setStatus("info", msg) })
+			},
+		})
+		mygo.RunOnMain(func() {
+			c.running.Set(false)
+			c.cancel = nil
+			if err != nil {
+				c.setStatus("error", "Kalibrasi dibatalkan/gagal: "+err.Error())
+				return
+			}
+			c.result = res
+			c.hasResult.Set(true)
+			c.effectiveMS.Set(res.EffectiveLatencyMS)
+			c.lipSyncWarn.Set(res.LipSyncWarning)
+			if len(res.ManualOnly) > 0 {
+				c.manualNote.Set("Atur trim manual pada perangkat lama: " + strings.Join(res.ManualOnly, ", "))
+			} else {
+				c.manualNote.Set("")
+			}
+			rows := make([]calRow, 0, len(targets))
+			for _, tg := range targets {
+				mode := "Otomatis"
+				if !tg.CanAutoApply {
+					mode = "Manual"
+				}
+				base := fmt.Sprintf("%+.1f ms", res.Baseline[tg.Key].RelativeMS)
+				trim := fmt.Sprintf("%+d ms", res.TrimsMS[tg.Key])
+				ver := "—"
+				if v, ok := res.Verified[tg.Key]; ok {
+					ver = fmt.Sprintf("%+.1f ms", v.RelativeMS)
+				}
+				rows = append(rows, calRow{name: tg.Name, mode: mode, baseline: base, trim: trim, verified: ver})
+			}
+			c.rows.Set(&rows)
+			if res.RolledBack {
+				c.setStatus("warning", "Hasil verifikasi tidak membaik; koreksi awal dipulihkan.")
+			} else {
+				c.setStatus("success", fmt.Sprintf("Selesai · total latensi efektif ~%d ms. Klik Simpan profil bila suara sudah menyatu.", res.EffectiveLatencyMS))
+			}
+		})
+	}()
+}
+
+func (a *app) saveCalibrationProfile() {
+	c := a.cal
+	if c.result == nil || c.store == nil || c.storePath == "" {
+		return
+	}
+	res := c.result
+	outDev, _ := calibrate.SystemOutputDevice()
+	lastErr := make(map[string]float64, len(res.TrimsMS))
+	for k, r := range res.Baseline {
+		lastErr[k] = r.RelativeMS
+	}
+	for k, r := range res.Verified {
+		lastErr[k] = r.RelativeMS
+	}
+	prof := c.store.Upsert(calibrate.Profile{
+		PCOutputID:   outDev.ID,
+		PCOutputName: outDev.Name,
+		Mode:         "shared",
+		SampleRate:   calibrate.Rate,
+		TrimsMS:      res.ProfileTrimsMS,
+		DeviceNames:  res.DeviceNames,
+		RouteIDs:     res.RouteIDs,
+		LastErrorMS:  lastErr,
+		VerifiedAt:   time.Now(),
+		NeedsConfirm: res.NeedsRouteConfirm,
+	})
+	if err := c.store.Save(c.storePath); err != nil {
+		c.setStatus("error", "Gagal menyimpan profil: "+err.Error())
+		return
+	}
+	// Promote temporary peer trims to persistent session trims.
+	if a.h != nil {
+		for _, p := range a.h.ActivePeers() {
+			if trim, ok := res.TrimsMS[p.Code]; ok && p.CanCalibrate {
+				a.h.SetPeerCalibration(p.Code, prof.ID, trim, 0)
+			}
+		}
+	}
+	c.savedProfile = &prof
+	c.hasProfile.Set(true)
+	c.needsConfirm.Set(false)
+	c.setStatus("success", "Profil kalibrasi disimpan di komputer ini.")
+}
+
+func (a *app) restoreCalibration() {
+	c := a.cal
+	c.stop()
+	if c.initialTrims != nil {
+		if pcTrim, ok := c.initialTrims[lan.CalTargetPC]; ok {
+			a.monitorDelay.Set(float64(pcTrim))
+			if a.monitor != nil {
+				a.monitor.Delay(pcTrim)
+			}
+		}
+	} else {
+		a.monitorDelay.Set(0)
+		if a.monitor != nil {
+			a.monitor.Delay(0)
+		}
+	}
+	if a.h != nil {
+		a.h.ClearAllCalibrations()
+	}
+	c.hasResult.Set(false)
+	c.setStatus("info", "Koreksi dipulihkan ke nilai awal.")
+}
+
+func (a *app) deleteCalibrationProfile() {
+	c := a.cal
+	if c.savedProfile == nil || c.store == nil {
+		return
+	}
+	c.store.Delete(c.savedProfile.ID)
+	if c.storePath != "" {
+		_ = c.store.Save(c.storePath)
+	}
+	c.savedProfile = nil
+	c.hasProfile.Set(false)
+	c.needsConfirm.Set(false)
+	if a.h != nil {
+		a.h.ClearAllCalibrations()
+	}
+	c.setStatus("info", "Profil kalibrasi dihapus.")
+}
+
+func (a *app) calibrationCard() {
+	c := a.cal
+	ui.Show(a.monitorOn, func() {
+		card(func() {
+			sectionLabel("KALIBRASI OTOMATIS (BETA · v0.6)")
+			infoBar(c.statusKind, c.status)
+
+			settingsRow("Mikrofon pengukuran", "Hanya aktif selama kalibrasi & disimpan di RAM (CABLE Output dikecualikan).", func() {
+				ui.Select(c.micName, func() []string {
+					_ = c.micVer.Get()
+					return c.micChoices()
+				}).Label("Mikrofon").Disabled(c.running).Style(s.MinWidth(210))
+				ui.Button("Muat ulang").Style(secondaryBtnStyle()).Disabled(c.running).OnClick(c.refreshMics)
+			})
+
+			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Show(c.running, func() {
+					ui.Button("Batal").Style(dangerBtnStyle()).OnClick(c.stop)
+				}, func() {
+					ui.Button("Mulai kalibrasi").Style(primaryBtnStyle()).OnClick(a.startCalibration)
+					ui.Show(c.hasResult, func() {
+						ui.Button("Simpan profil").Style(secondaryBtnStyle()).OnClick(a.saveCalibrationProfile)
+						ui.Button("Pulihkan").Style(secondaryBtnStyle()).OnClick(a.restoreCalibration)
+					})
+					ui.Show(c.hasProfile, func() {
+						ui.Show(c.needsConfirm, func() {
+							ui.Button("Terapkan profil").Style(secondaryBtnStyle()).OnClick(a.applySavedProfile)
+						})
+						ui.Button("Hapus profil").Style(dangerBtnStyle()).OnClick(a.deleteCalibrationProfile)
+					})
+				})
+			})
+
+			ui.Show(c.lipSyncWarn, func() {
+				ui.Row().Style(s.Width(s.Fill), s.PaddingX(12), s.PaddingY(8), s.Radius(6), s.Background(colorWarnBg), s.BorderWidth(1), s.BorderColor(colorWarnBorder), s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Icon(iconWarning).Style(s.Width(14), s.Height(14), s.TextColor(colorWarnText))
+					ui.Text(func() string {
+						return fmt.Sprintf("Total latensi efektif ~%d ms — cocok untuk musik, tetapi bisa terasa telat untuk lip-sync video atau game.", c.effectiveMS.Get())
+					}).Style(s.FontSize(12), s.TextColor(colorWarnText), s.Grow(1), s.Shrink(1))
+				})
+			})
+
+			ui.Show(c.hasResult, func() {
+				dividerLine()
+				ui.Text(func() string { return c.manualNote.Get() }).Style(s.FontSize(12), s.TextColor(colorWarnText))
+				ui.Dynamic(func() {
+					rows := *c.rows.Get()
+					for _, r := range rows {
+						ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center), s.PaddingY(4)).Children(func() {
+							ui.Text(r.name+" · "+r.mode).Style(s.FontSize(12), s.TextColor(colorText), s.Grow(1), s.Shrink(1))
+							ui.Text(fmt.Sprintf("Awal %s  |  Trim %s  |  Uji %s", r.baseline, r.trim, r.verified)).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(colorAccent))
+						})
+					}
+				})
+			})
+		})
+	})
+}

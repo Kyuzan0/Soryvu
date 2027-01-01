@@ -1,8 +1,13 @@
 package main
 
 import (
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"log"
+	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -169,28 +174,59 @@ type mobile struct {
 	address, status, statusKind        *ui.Signal[string]
 	connected, paused, copied          *ui.Signal[bool]
 	volume, trim                       *ui.Signal[float64]
+	autoTrimText                       *ui.Signal[string]
+	installID, deviceName              string
 	userPaused, interrupted, announced bool
 	published                          mygo.PlaybackState
 }
 
+func loadOrCreateDeviceIdentity() (id, name string) {
+	if host, err := os.Hostname(); err == nil && strings.TrimSpace(host) != "" {
+		name = strings.TrimSpace(host)
+	} else {
+		name = "Android Speaker"
+	}
+	dir, err := os.UserConfigDir()
+	if err == nil {
+		p := filepath.Join(dir, "Soryvu", "device.id")
+		if data, err := os.ReadFile(p); err == nil && len(strings.TrimSpace(string(data))) >= 16 {
+			return strings.TrimSpace(string(data)), name
+		}
+		var b [12]byte
+		_, _ = rand.Read(b[:])
+		id = hex.EncodeToString(b[:])
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err == nil {
+			_ = os.WriteFile(p, []byte(id), 0o600)
+		}
+		return id, name
+	}
+	var b [12]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:]), name
+}
+
 func newMobile() *mobile {
+	id, name := loadOrCreateDeviceIdentity()
 	return &mobile{
-		updates:   update.New(),
-		visible:   ui.NewSignal(false),
-		searching: ui.NewSignal(false),
-		results:   ui.NewSignal(new([]lan.Candidate)),
-		hosting:    ui.NewSignal(false),
-		hasPending: ui.NewSignal(false),
-		hostInfo:   ui.NewSignal(""),
-		channel:   ui.NewSignal(0),
-		address:    ui.NewSignal(""),
-		status:     ui.NewSignal("Di host, tekan Tampilkan 60 dtk. Lalu pilih Cari host."),
-		statusKind: ui.NewSignal("info"),
-		connected:  ui.NewSignal(false),
-		paused:     ui.NewSignal(false),
-		copied:     ui.NewSignal(false),
-		volume:     ui.NewSignal(.5),
-		trim:      ui.NewSignal(0.0),
+		updates:      update.New(),
+		visible:      ui.NewSignal(false),
+		searching:    ui.NewSignal(false),
+		results:      ui.NewSignal(new([]lan.Candidate)),
+		hosting:      ui.NewSignal(false),
+		hasPending:   ui.NewSignal(false),
+		hostInfo:     ui.NewSignal(""),
+		channel:      ui.NewSignal(0),
+		address:      ui.NewSignal(""),
+		status:       ui.NewSignal("Di host, tekan Tampilkan 60 dtk. Lalu pilih Cari host."),
+		statusKind:   ui.NewSignal("info"),
+		connected:    ui.NewSignal(false),
+		paused:       ui.NewSignal(false),
+		copied:       ui.NewSignal(false),
+		volume:       ui.NewSignal(.5),
+		trim:         ui.NewSignal(0.0),
+		autoTrimText: ui.NewSignal(""),
+		installID:    id,
+		deviceName:   name,
 	}
 }
 
@@ -210,6 +246,7 @@ func (m *mobile) join() {
 	}
 	m.clearSearch()
 	m.receiver = r
+	r.SetIdentity(m.installID, m.deviceName, "")
 	r.Volume(int(m.volume.Peek() * 100))
 	r.Delay(int(m.trim.Peek()))
 	r.Channel(m.channel.Peek())
@@ -235,6 +272,7 @@ func (m *mobile) stop() {
 		m.receiver = nil
 	}
 	m.connected.Set(false)
+	m.autoTrimText.Set("")
 	m.userPaused, m.interrupted = false, false
 	m.paused.Set(false)
 	if m.announced {
@@ -319,6 +357,11 @@ func (m *mobile) refresh() {
 	pause := m.userPaused || m.interrupted
 	m.paused.Set(pause)
 	r.SetPaused(pause)
+	if active, ms := r.AutoTrim(); active {
+		m.autoTrimText.Set(fmt.Sprintf("Trim otomatis host aktif: %+d ms", ms))
+	} else {
+		m.autoTrimText.Set("")
+	}
 	switch r.State() {
 	case lan.Reconnecting:
 		m.setStatus("warning", r.Status())
@@ -539,7 +582,7 @@ func (m *mobile) view() {
 								).Children(func() {
 									ui.Text(cand.IP).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(mColorText))
 									ui.Text(cand.Pin).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(mColorAccent))
-									ui.Button("Cocok, gabung " + cand.IP).Style(mPrimaryBtn(), s.Height(40)).OnClick(func() {
+									ui.Button("Cocok, gabung "+cand.IP).Style(mPrimaryBtn(), s.Height(40)).OnClick(func() {
 										m.address.Set(cand.IP + "#" + cand.Pin)
 										m.join()
 									})
@@ -579,6 +622,9 @@ func (m *mobile) view() {
 					ui.Text(func() string { return fmt.Sprintf("%+.0f ms", m.trim.Get()) }).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(mColorAccent), s.FontFeatures("tnum"))
 				})
 				ui.Slider(m.trim, -10, 350).Style(s.Width(s.Fill))
+				ui.Show(func() bool { return m.autoTrimText.Get() != "" }, func() {
+					ui.Text(func() string { return m.autoTrimText.Get() }).Style(s.FontSize(12), s.TextColor(mColorAccent), s.FontFeatures("tnum"))
+				})
 				mDivider()
 				ui.Text("Kanal speaker").Style(s.FontSize(13), s.TextColor(mColorText))
 				ui.Segmented(m.channel, lan.Channels[:]...).FillEqually().Label("Kanal")

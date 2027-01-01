@@ -8,6 +8,18 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan ve
 
 ## [Unreleased]
 
+### Added
+
+- **Auto Calibration `v0.6.0` (beta, Opsi A)**:
+  - Paket DSP pure-Go `internal/calibrate` (`dsp.go`, `session.go`, `profiles.go`, `runner.go`) dengan chirp log-sweep 48 kHz, pilot wake-up, FFT korelasi silang, jadwal berselang-seling, solver trim, perekaman mikrofon fisik in-RAM (mengecualikan `CABLE Output`), verifikasi ulang + auto-rollback, dan penyimpanan profil lokal (`calibration.json`).
+  - Masking per-peer di `/stream` dan hook buffer `StartCapture` (`internal/lan/calibration.go`, `capture_windows.go`, `stream.go`, `host.go`) tanpa menutup capture device maupun menaikkan `epoch` (mendukung APK lama & browser untuk pengukuran).
+  - Protokol TLS opsional & backward-compatible (`POST /calibrate/hello` + field opsional `cal` pada `/frame`) untuk auto-apply trim ke Android `v0.6.0+` dengan auto-revert saat sesi sementara kedaluwarsa (`internal/lan/receiver.go`, `mobile/main.go`).
+  - Antarmuka **Kalibrasi Otomatis** di `Host LAN` (`calibrate_ui.go`, `network.go`) lengkap dengan pemilih mic fisik, tabel hasil per speaker, estimasi latensi total + peringatan lip-sync, **Simpan profil**, **Pulihkan**, **Terapkan profil**, dan **Hapus profil**.
+
+### Fixed
+
+- Menaikkan batas antrean `t.queue` di `internal/lan/playback.go` dari `56` ke `80` paket (`800 ms`) agar `SharedLead (160 ms) + trim (+350 ms)` memiliki headroom aman terhadap packet eviction.
+
 ## [0.5.5] - 2027-01-01
 
 ### Added

@@ -92,9 +92,10 @@ func (h *Host) StartCapture(local *Receiver) (func(), <-chan error, error) {
 				done <- ctx.Err()
 				return
 			}
-			packet := h.Push(b, time.Now())
+			target, _ := h.nextCapturePCM(b)
+			packet := h.pushWithTarget(b, time.Now(), target)
 			if local != nil && packet.Seq > 0 {
-				monitor.feed(local, packet, 0)
+				monitor.feed(local, maskPacketFor(packet, CalTargetPC), 0)
 			}
 		}
 	}()

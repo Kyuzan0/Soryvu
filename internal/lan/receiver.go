@@ -35,12 +35,17 @@ type Receiver struct {
 	state   atomic.Int32
 	paused  atomic.Bool
 
-	rendered atomic.Int64
-	cancel   context.CancelFunc
-	status   atomic.Value
-	volume   atomic.Int32
-	delay    atomic.Int32
-	done     chan struct{}
+	rendered    atomic.Int64
+	cancel      context.CancelFunc
+	status      atomic.Value
+	volume      atomic.Int32
+	delay       atomic.Int32
+	autoTrim    atomic.Int32
+	autoActive  atomic.Bool
+	autoExpires atomic.Int64
+	calMu       sync.Mutex
+	calHello    *CalHello
+	done        chan struct{}
 }
 
 func (r *Receiver) State() State          { return State(r.state.Load()) }
@@ -134,7 +139,7 @@ func (t *timeline) Read(buf []float32) (int, error) {
 		buf = t.scratch[:n]
 	}
 	clear(buf)
-	delay := int64(t.receiver.delay.Load())
+	delay := int64(t.receiver.EffectiveDelay())
 	if t.live {
 		minDelay := int64(-10)
 		if t.localMonitor {
@@ -220,6 +225,7 @@ func (r *Receiver) listen(ctx context.Context, url string) {
 		defer cancel()
 		request(leaveCtx, "/leave", nil)
 	}()
+	r.sendCalHello(ctx, client, url, key)
 	r.setStatus(AwaitingApproval, "Cocokkan kode "+j.Code+" di host")
 	var player playback
 	reset := player.close
@@ -269,6 +275,7 @@ func (r *Receiver) listen(ctx context.Context, url string) {
 			continue
 		}
 		lostSince = time.Time{}
+		r.applyCalCommand(f.Cal)
 		if f.HostLag < -350 || f.HostLag > 350 || f.Now <= 0 || f.Now > 1e13 {
 			r.setStatus(Disconnected, "Waktu host tidak valid")
 			return
@@ -441,6 +448,7 @@ func (r *Receiver) stream(parent context.Context, url, key string, epoch int, cl
 					cancel()
 					return
 				}
+				r.applyCalCommand(f.Cal)
 				clockShift.Store(clock.observe(f.Now, start.UnixMilli(), float64(time.Since(start).Microseconds())/1000))
 			}
 		}
