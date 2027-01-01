@@ -50,9 +50,14 @@ type calUI struct {
 func newCalUI() *calUI {
 	path, _ := calibrate.DefaultProfilePath()
 	store := &calibrate.ProfileStore{}
+	initStatus := "Jeda musik sumber, letakkan mikrofon di posisi dengar, lalu klik Mulai kalibrasi."
+	initKind := "info"
 	if path != "" {
 		if loaded, err := calibrate.LoadProfiles(path); err == nil {
 			store = loaded
+		} else {
+			initKind = "warning"
+			initStatus = "Profil tersimpan gagal dibaca: " + err.Error()
 		}
 	}
 	mics, _ := calibrate.ListPhysicalMicrophones()
@@ -71,8 +76,8 @@ func newCalUI() *calUI {
 		micVer:       ui.NewSignal(0),
 		micDevices:   mics,
 		running:      ui.NewSignal(false),
-		status:       ui.NewSignal("Jeda musik sumber, letakkan mikrofon di posisi dengar, lalu klik Mulai kalibrasi."),
-		statusKind:   ui.NewSignal("info"),
+		status:       ui.NewSignal(initStatus),
+		statusKind:   ui.NewSignal(initKind),
 		hasResult:    ui.NewSignal(false),
 		profileSaved: ui.NewSignal(false),
 		hasProfile:   ui.NewSignal(false),
@@ -382,23 +387,25 @@ func (a *app) startCalibration() {
 	}()
 }
 
-func (a *app) saveCalibrationProfile() {
-	c := a.cal
-	if c.result == nil || c.store == nil || c.storePath == "" {
-		return
+func (a *app) buildProfileFromResult(res *calibrate.Result) calibrate.Profile {
+	pcID := res.PCOutputID
+	pcName := res.PCOutputName
+	if pcID == "" {
+		if outDev, err := calibrate.SystemOutputDevice(); err == nil {
+			pcID = outDev.ID
+			pcName = outDev.Name
+		}
 	}
-	res := c.result
-	outDev, _ := calibrate.SystemOutputDevice()
-	lastErr := make(map[string]float64, len(res.TrimsMS))
-	for k, r := range res.Baseline {
-		lastErr[k] = r.RelativeMS
+	lastErr := make(map[string]float64, len(res.ProfileTrimsMS))
+	for pid, v := range res.ProfileBaselineMS {
+		lastErr[pid] = v
 	}
-	for k, r := range res.Verified {
-		lastErr[k] = r.RelativeMS
+	for pid, v := range res.ProfileVerifiedMS {
+		lastErr[pid] = v
 	}
-	prof := c.store.Upsert(calibrate.Profile{
-		PCOutputID:   outDev.ID,
-		PCOutputName: outDev.Name,
+	return calibrate.Profile{
+		PCOutputID:   pcID,
+		PCOutputName: pcName,
 		Mode:         "shared",
 		SampleRate:   calibrate.Rate,
 		TrimsMS:      res.ProfileTrimsMS,
@@ -407,7 +414,21 @@ func (a *app) saveCalibrationProfile() {
 		LastErrorMS:  lastErr,
 		VerifiedAt:   time.Now(),
 		NeedsConfirm: res.NeedsRouteConfirm,
-	})
+	}
+}
+
+func (a *app) saveCalibrationProfile() {
+	c := a.cal
+	if c.result == nil || c.store == nil || c.storePath == "" {
+		return
+	}
+	res := c.result
+	prof := a.buildProfileFromResult(res)
+	if err := prof.Validate(); err != nil {
+		c.setStatus("error", "Profil tidak valid: "+err.Error())
+		return
+	}
+	saved := c.store.Upsert(prof)
 	if err := c.store.Save(c.storePath); err != nil {
 		c.setStatus("error", "Gagal menyimpan profil: "+err.Error())
 		return
@@ -416,15 +437,103 @@ func (a *app) saveCalibrationProfile() {
 	if a.h != nil {
 		for _, p := range a.h.ActivePeers() {
 			if trim, ok := res.TrimsMS[p.Code]; ok && p.CanCalibrate {
-				a.h.SetPeerCalibration(p.Code, prof.ID, trim, 0)
+				a.h.SetPeerCalibration(p.Code, saved.ID, trim, 0)
 			}
 		}
 	}
-	c.savedProfile = &prof
+	c.savedProfile = &saved
 	c.hasProfile.Set(true)
 	c.profileSaved.Set(true)
 	c.needsConfirm.Set(false)
-	c.setStatus("success", "Profil kalibrasi disimpan di komputer ini.")
+	c.setStatus("success", "Profil disimpan ke "+c.storePath)
+}
+
+func (a *app) exportCalibrationResult() {
+	c := a.cal
+	var prof calibrate.Profile
+	var baseMS, verMS map[string]float64
+	var effMS int
+	var lipWarn bool
+	var manual []string
+	switch {
+	case c.result != nil:
+		prof = a.buildProfileFromResult(c.result)
+		baseMS = c.result.ProfileBaselineMS
+		verMS = c.result.ProfileVerifiedMS
+		effMS = c.result.EffectiveLatencyMS
+		lipWarn = c.result.LipSyncWarning
+		manual = c.result.ManualOnly
+	case c.savedProfile != nil:
+		prof = *c.savedProfile
+		verMS = prof.LastErrorMS
+		effMS = c.effectiveMS.Peek()
+		lipWarn = c.lipSyncWarn.Peek()
+	default:
+		c.setStatus("warning", "Belum ada hasil atau profil kalibrasi untuk diekspor.")
+		return
+	}
+	defaultName := "soryvu-kalibrasi-" + time.Now().Format("2006-01-02") + ".json"
+	target, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
+		Title:       "Ekspor hasil kalibrasi",
+		DefaultPath: defaultName,
+		Filters:     []mygo.FileFilter{{Name: "JSON", Extensions: []string{"json"}}},
+	})
+	if err != nil {
+		c.setStatus("error", "Gagal membuka dialog simpan: "+err.Error())
+		return
+	}
+	if target == "" {
+		return
+	}
+	exp := calibrate.ExportedCalibration{
+		Schema:             calibrate.ExportSchema,
+		SavedAt:            time.Now(),
+		Profile:            prof,
+		BaselineMS:         baseMS,
+		VerifiedMS:         verMS,
+		EffectiveLatencyMS: effMS,
+		LipSyncWarning:     lipWarn,
+		ManualOnly:         manual,
+	}
+	if err := calibrate.ExportFile(target, exp); err != nil {
+		c.setStatus("error", "Gagal mengekspor hasil: "+err.Error())
+		return
+	}
+	c.setStatus("success", "Hasil kalibrasi diekspor ke "+target)
+}
+
+func (a *app) importCalibrationProfile() {
+	c := a.cal
+	if c.store == nil || c.storePath == "" {
+		return
+	}
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		Title:   "Impor profil kalibrasi",
+		Filters: []mygo.FileFilter{{Name: "JSON", Extensions: []string{"json"}}},
+	})
+	if err != nil {
+		c.setStatus("error", "Gagal membuka dialog file: "+err.Error())
+		return
+	}
+	if len(paths) == 0 {
+		return
+	}
+	prof, err := calibrate.ImportProfile(paths[0])
+	if err != nil {
+		c.setStatus("error", "Gagal mengimpor profil: "+err.Error())
+		return
+	}
+	saved := c.store.Upsert(prof)
+	if err := c.store.Save(c.storePath); err != nil {
+		c.setStatus("error", "Gagal menyimpan profil impor: "+err.Error())
+		return
+	}
+	c.savedProfile = &saved
+	c.hasProfile.Set(true)
+	c.needsConfirm.Set(saved.NeedsConfirm)
+	c.hasResult.Set(false)
+	c.profileSaved.Set(true)
+	c.setStatus("success", "Profil diimpor dan disimpan ke "+c.storePath)
 }
 
 func (a *app) restoreCalibration() {
@@ -456,9 +565,14 @@ func (a *app) deleteCalibrationProfile() {
 	if c.savedProfile == nil || c.store == nil {
 		return
 	}
+	backup := append([]calibrate.Profile(nil), c.store.Profiles...)
 	c.store.Delete(c.savedProfile.ID)
 	if c.storePath != "" {
-		_ = c.store.Save(c.storePath)
+		if err := c.store.Save(c.storePath); err != nil {
+			c.store.Profiles = backup
+			c.setStatus("error", "Gagal menghapus profil dari disk: "+err.Error())
+			return
+		}
 	}
 	c.savedProfile = nil
 	c.hasProfile.Set(false)
@@ -467,7 +581,7 @@ func (a *app) deleteCalibrationProfile() {
 	if a.h != nil {
 		a.h.ClearAllCalibrations()
 	}
-	c.setStatus("info", "Profil kalibrasi dihapus.")
+	c.setStatus("info", "Profil kalibrasi dihapus dari disk.")
 }
 
 func (a *app) calibrationCard() {
@@ -485,40 +599,56 @@ func (a *app) calibrationCard() {
 				ui.Button("Muat ulang").Style(secondaryBtnStyle()).Disabled(c.running).OnClick(c.refreshMics)
 			})
 
-			ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
 				ui.Show(c.running, func() {
-					ui.Button("Batal").Style(dangerBtnStyle()).OnClick(c.stop)
-				}, func() {
-					ui.Button("Mulai kalibrasi").Style(primaryBtnStyle()).OnClick(a.startCalibration)
-					ui.Show(func() bool { return c.hasResult.Get() && !c.profileSaved.Get() }, func() {
-						ui.Button("Simpan profil").Style(secondaryBtnStyle()).OnClick(a.saveCalibrationProfile)
+					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.Button("Batal").Style(dangerBtnStyle()).OnClick(c.stop)
 					})
-					ui.Show(c.hasResult, func() {
-						ui.Button("Pulihkan").Style(secondaryBtnStyle()).OnClick(func() {
-							a.confirm.ask(
-								"Pulihkan koreksi awal?",
-								"Seluruh koreksi waktu pada PC dan HP akan dikembalikan ke nilai sebelum kalibrasi.",
-								"Pulihkan",
-								false,
-								a.restoreCalibration,
-							)
+				}, func() {
+					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.Button("Mulai kalibrasi").Style(primaryBtnStyle()).OnClick(a.startCalibration)
+						ui.Show(func() bool { return c.hasResult.Get() && !c.profileSaved.Get() }, func() {
+							ui.Button("Simpan profil").Style(secondaryBtnStyle()).OnClick(a.saveCalibrationProfile)
+						})
+						ui.Show(c.hasResult, func() {
+							ui.Button("Pulihkan").Style(secondaryBtnStyle()).OnClick(func() {
+								a.confirm.ask(
+									"Pulihkan koreksi awal?",
+									"Seluruh koreksi waktu pada PC dan HP akan dikembalikan ke nilai sebelum kalibrasi.",
+									"Pulihkan",
+									false,
+									a.restoreCalibration,
+								)
+							})
 						})
 					})
-					ui.Show(func() bool { return c.hasProfile.Get() && c.needsConfirm.Get() && !c.hasResult.Get() }, func() {
-						ui.Button("Terapkan profil").Style(secondaryBtnStyle()).OnClick(a.applySavedProfile)
-					})
-					ui.Show(c.hasProfile, func() {
-						ui.Button("Hapus profil").Style(dangerBtnStyle()).OnClick(func() {
-							a.confirm.ask(
-								"Hapus profil kalibrasi?",
-								"Profil tersimpan akan dihapus permanen dari komputer ini dan trim otomatis di HP akan dibersihkan.",
-								"Hapus profil",
-								true,
-								a.deleteCalibrationProfile,
-							)
+					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.Show(func() bool { return c.hasProfile.Get() && c.needsConfirm.Get() && !c.hasResult.Get() }, func() {
+							ui.Button("Terapkan profil").Style(secondaryBtnStyle()).OnClick(a.applySavedProfile)
+						})
+						ui.Show(func() bool { return c.hasResult.Get() || c.hasProfile.Get() }, func() {
+							ui.Button("Ekspor JSON").Style(secondaryBtnStyle()).OnClick(a.exportCalibrationResult)
+						})
+						ui.Button("Impor JSON").Style(secondaryBtnStyle()).OnClick(a.importCalibrationProfile)
+						ui.Show(c.hasProfile, func() {
+							ui.Button("Hapus profil").Style(dangerBtnStyle()).OnClick(func() {
+								a.confirm.ask(
+									"Hapus profil kalibrasi?",
+									"Profil tersimpan akan dihapus permanen dari komputer ini dan trim otomatis di HP akan dibersihkan.",
+									"Hapus profil",
+									true,
+									a.deleteCalibrationProfile,
+								)
+							})
 						})
 					})
 				})
+			})
+
+			ui.Show(c.hasProfile, func() {
+				if c.storePath != "" {
+					ui.Text("Profil lokal: "+c.storePath).Style(s.FontSize(11), s.TextColor(colorTextCaption), s.Width(s.Fill))
+				}
 			})
 
 			ui.Show(c.lipSyncWarn, func() {

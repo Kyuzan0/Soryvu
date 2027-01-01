@@ -95,8 +95,12 @@ type Config struct {
 // Result captures measurements, solved trims, verification residuals, and warnings.
 type Result struct {
 	SessionID          string
+	PCOutputID         string
+	PCOutputName       string
 	Baseline           map[string]DeviceResult
 	Verified           map[string]DeviceResult
+	ProfileBaselineMS  map[string]float64
+	ProfileVerifiedMS  map[string]float64
 	TrimsMS            map[string]int
 	ProfileTrimsMS     map[string]int
 	DeviceNames        map[string]string
@@ -218,7 +222,11 @@ func Run(ctx context.Context, driver HostDriver, cfg Config) (*Result, error) {
 	// Build result metadata.
 	res := &Result{
 		SessionID:          sessionID,
+		PCOutputID:         cfg.PCOutputID,
+		PCOutputName:       cfg.PCOutputName,
 		Baseline:           baseline,
+		ProfileBaselineMS:  make(map[string]float64, len(plan.TrimsMS)),
+		ProfileVerifiedMS:  make(map[string]float64, len(plan.TrimsMS)),
 		TrimsMS:            plan.TrimsMS,
 		ProfileTrimsMS:     make(map[string]int, len(plan.TrimsMS)),
 		DeviceNames:        make(map[string]string, len(plan.TrimsMS)),
@@ -235,6 +243,7 @@ func Run(ctx context.Context, driver HostDriver, cfg Config) (*Result, error) {
 			pid = key
 		}
 		res.ProfileTrimsMS[pid] = trim
+		res.ProfileBaselineMS[pid] = baseline[key].RelativeMS
 		res.DeviceNames[pid] = tg.Name
 		res.RouteIDs[pid] = tg.RouteID
 		if key != DefaultPCID && tg.RouteID == "" {
@@ -279,6 +288,13 @@ func Run(ctx context.Context, driver HostDriver, cfg Config) (*Result, error) {
 		return nil, err
 	}
 	res.Verified = verified
+	for key, v := range verified {
+		pid := byKey[key].ProfileID
+		if pid == "" {
+			pid = key
+		}
+		res.ProfileVerifiedMS[pid] = v.RelativeMS
+	}
 
 	// One optional closed-loop fine-tune when residual error exceeds 5 ms
 	// (e.g. Bluetooth output buffer shifting slightly between passes).
@@ -300,6 +316,13 @@ func Run(ctx context.Context, driver HostDriver, cfg Config) (*Result, error) {
 						verified = rVer
 						res.TrimsMS = plan.TrimsMS
 						res.Verified = verified
+						for key, v := range verified {
+							pid := byKey[key].ProfileID
+							if pid == "" {
+								pid = key
+							}
+							res.ProfileVerifiedMS[pid] = v.RelativeMS
+						}
 						res.TargetMS = plan.TargetMS
 						res.MaxTrimMS = plan.MaxTrimMS
 						res.EffectiveLatencyMS = SharedLeadMS + max(0, plan.MaxTrimMS)

@@ -75,6 +75,12 @@ func TestRunEndToEndWithSliceBackend(t *testing.T) {
 	if res.TrimsMS["PC"] != -80 || res.TrimsMS["peer1"] != 148 {
 		t.Fatalf("unexpected solved trims: %+v", res.TrimsMS)
 	}
+	if res.PCOutputID != "win-1" {
+		t.Fatalf("expected captured PCOutputID=win-1, got %q", res.PCOutputID)
+	}
+	if _, ok := res.ProfileBaselineMS["id-1"]; !ok {
+		t.Fatalf("expected ProfileBaselineMS keyed by stable ProfileID id-1, got %+v", res.ProfileBaselineMS)
+	}
 	if !res.LipSyncWarning || res.EffectiveLatencyMS != SharedLeadMS+148 {
 		t.Fatalf("expected lip-sync warning at 308 ms, got eff=%d warn=%v", res.EffectiveLatencyMS, res.LipSyncWarning)
 	}
