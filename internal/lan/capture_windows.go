@@ -95,6 +95,7 @@ func (h *Host) StartCapture(local *Receiver) (func(), <-chan error, error) {
 			target, _ := h.nextCapturePCM(b)
 			packet := h.pushWithTarget(b, time.Now(), target)
 			if local != nil && packet.Seq > 0 {
+				local.Channel(h.LocalChannel())
 				monitor.feed(local, maskPacketFor(packet, CalTargetPC), 0)
 			}
 		}

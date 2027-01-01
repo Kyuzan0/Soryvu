@@ -26,7 +26,7 @@ func TestControllerPreferencesAndReset(t *testing.T) {
 	}
 
 	c := New()
-	want := "v" + Version + " | Cek update"
+	want := "Cek pembaruan"
 	if got := c.Label(); got != want {
 		t.Fatalf("Label() = %q, want %q", got, want)
 	}

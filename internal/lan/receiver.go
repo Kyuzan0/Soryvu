@@ -35,17 +35,19 @@ type Receiver struct {
 	state   atomic.Int32
 	paused  atomic.Bool
 
-	rendered    atomic.Int64
-	cancel      context.CancelFunc
-	status      atomic.Value
-	volume      atomic.Int32
-	delay       atomic.Int32
-	autoTrim    atomic.Int32
-	autoActive  atomic.Bool
-	autoExpires atomic.Int64
-	calMu       sync.Mutex
-	calHello    *CalHello
-	done        chan struct{}
+	rendered       atomic.Int64
+	cancel         context.CancelFunc
+	status         atomic.Value
+	volume         atomic.Int32
+	delay          atomic.Int32
+	autoTrim       atomic.Int32
+	autoActive     atomic.Bool
+	autoExpires    atomic.Int64
+	hostChannel    atomic.Int32
+	hostChannelSet atomic.Bool
+	calMu          sync.Mutex
+	calHello       *CalHello
+	done           chan struct{}
 }
 
 func (r *Receiver) State() State          { return State(r.state.Load()) }
@@ -180,7 +182,7 @@ func (t *timeline) Read(buf []float32) (int, error) {
 		t.queue[0] = Packet{}
 		t.queue = t.queue[1:]
 	}
-	if ch := t.receiver.channel.Load(); t.channels == 2 && ch != 0 {
+	if ch := t.receiver.channel.Load(); t.channels == 2 && ch != 0 && !t.receiver.hostChannelSet.Load() {
 		for i := 0; i < len(buf); i += 2 {
 			v := (buf[i] + buf[i+1]) / 2
 			if ch == 1 || ch == 2 {

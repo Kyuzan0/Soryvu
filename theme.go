@@ -96,6 +96,7 @@ func primaryBtnStyle() s.Attr {
 		s.Radius(5),
 		s.Hover(s.Background(colorAccentHover)),
 		s.Pressed(s.Background(colorAccentPress)),
+		s.Disabled(s.Background(colorCardSubtle), s.TextColor(colorTextCaption), s.BorderWidth(1), s.BorderColor(colorDivider)),
 	)
 }
 
@@ -111,6 +112,7 @@ func secondaryBtnStyle() s.Attr {
 		s.Radius(5),
 		s.Hover(s.Background(colorSecHover)),
 		s.Pressed(s.Background(colorSecPress)),
+		s.Disabled(s.Background(colorCardSubtle), s.TextColor(colorTextCaption), s.BorderColor(colorDivider)),
 	)
 }
 
@@ -126,7 +128,47 @@ func dangerBtnStyle() s.Attr {
 		s.Radius(5),
 		s.Hover(s.Background(colorDangerHover)),
 		s.Pressed(s.Background(colorDangerPress)),
+		s.Disabled(s.Background(colorCardSubtle), s.TextColor(colorTextCaption), s.BorderColor(colorDivider)),
 	)
+}
+
+// formatMS avoids IEEE 754 signed-zero output ("-0.0 ms").
+func formatMS(v float64) string {
+	if v > -0.05 && v < 0.05 {
+		v = 0
+	}
+	if v >= 0 {
+		return "+" + formatFloat1(v) + " ms"
+	}
+	return formatFloat1(v) + " ms"
+}
+
+func formatFloat1(v float64) string {
+	neg := v < 0
+	if neg {
+		v = -v
+	}
+	tenths := int64(v*10 + 0.5)
+	whole := tenths / 10
+	frac := tenths % 10
+	if neg && (whole > 0 || frac > 0) {
+		return "-" + itoa64(whole) + "." + itoa64(frac)
+	}
+	return itoa64(whole) + "." + itoa64(frac)
+}
+
+func itoa64(n int64) string {
+	if n == 0 {
+		return "0"
+	}
+	var b [20]byte
+	i := len(b)
+	for n > 0 {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(b[i:])
 }
 
 func inputStyle() s.Attr {

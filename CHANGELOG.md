@@ -8,6 +8,27 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan ve
 
 ## [Unreleased]
 
+### Added
+
+- **Tab baru `Speaker`** (`speakers_ui.go`, `internal/lan/channel.go`, `mobile/main.go`) (Issue #15):
+  - Mixing PCM `Stereo | Kiri | Kanan | Mono` di sisi Host (`/stream`, `/frame` WAV, dan `monitor` PC) sehingga instan & kompatibel dengan APK lama maupun browser `receiver.html`.
+  - Field opsional `channel` pada `CalCommand` agar Android menampilkan `"Kanal diatur host: …"` tanpa filter ganda, sekaligus tidak menimpa trim manual.
+  - Tombol **Uji** (nada ping 220 ms khusus per perangkat tanpa mengganggu mode kalibrasi/siaran), tombol **Tukar L ⇄ R**, dan penyimpanan `channels` di `calibration.json`.
+- Kartu **Profil Kalibrasi Tersimpan** di halaman **Pengaturan** (`network.go`) agar Ekspor/Impor JSON & Buka folder dapat diakses kapan saja (Issue #15).
+
+### Changed
+
+- Perbaikan UI/UX desktop (`main.go`, `theme.go`, `network.go`, `calibrate_ui.go`, `confirm.go`, `internal/update/controller.go`, `DESIGN.md`) (Issue #15):
+  - Sidebar active state bergaya WinUI 3 (`colorAccentTint` + bar vertikal kiri 3 px) dan tombol *disabled* berwarna netral gelap.
+  - Kartu `Kalibrasi Otomatis`: sembunyikan `manualNote` kosong, normalkan `-0.0 ms → +0.0 ms`, ubah daftar hasil menjadi tabel 4 kolom sejajar (`PERANGKAT | AWAL | TRIM | UJI`), dan ringkas path dengan tombol `Buka folder`.
+  - Halaman `Host LAN` lebih padat (`Koreksi PC` + tombol `−40 ms`/`Reset` sebaris, daftar nama speaker aktif + tombol `Atur L/R`).
+  - Halaman `Pemutar`: hapus duplikasi `PCM 16-bit`, tambah *empty state* waveform, dan badge tujuan keluaran (`Lokal saja` / `Siar ke N speaker`).
+  - Tombol pembaruan disederhanakan menjadi `Cek pembaruan`, `confirm.go` memakai warna merah semantik untuk `danger=true`, dan ticker UI dilewati saat jendela diminimalkan.
+
+### Fixed
+
+- Memisahkan `InfoBar` `Host LAN` vs `Speaker LAN` (`rxLine`/`rxLineKind`) sehingga `Speaker LAN` tidak lagi menampilkan status milik Host (Issue #15).
+
 ## [0.6.1] - 2027-01-01
 
 ### Added

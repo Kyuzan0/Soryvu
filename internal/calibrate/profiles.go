@@ -30,6 +30,7 @@ type Profile struct {
 	Mode         string             `json:"mode"`
 	SampleRate   int                `json:"sampleRate"`
 	TrimsMS      map[string]int     `json:"trimsMs"`
+	Channels     map[string]int     `json:"channels,omitempty"`
 	DeviceNames  map[string]string  `json:"deviceNames,omitempty"`
 	RouteIDs     map[string]string  `json:"routeIds,omitempty"`
 	LastErrorMS  map[string]float64 `json:"lastErrorMs,omitempty"`

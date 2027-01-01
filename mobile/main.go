@@ -176,6 +176,7 @@ type mobile struct {
 	connected, paused, copied          *ui.Signal[bool]
 	volume, trim                       *ui.Signal[float64]
 	autoTrimText                       *ui.Signal[string]
+	hostChannelText                    *ui.Signal[string]
 	confirmOpen                        *ui.Signal[bool]
 	confirmTitle, confirmBody          *ui.Signal[string]
 	confirmLabel                       *ui.Signal[string]
@@ -215,29 +216,30 @@ func loadOrCreateDeviceIdentity() (id, name string) {
 func newMobile() *mobile {
 	id, name := loadOrCreateDeviceIdentity()
 	return &mobile{
-		updates:      update.New(),
-		visible:      ui.NewSignal(false),
-		searching:    ui.NewSignal(false),
-		results:      ui.NewSignal(new([]lan.Candidate)),
-		hosting:      ui.NewSignal(false),
-		hasPending:   ui.NewSignal(false),
-		hostInfo:     ui.NewSignal(""),
-		channel:      ui.NewSignal(0),
-		address:      ui.NewSignal(""),
-		status:       ui.NewSignal("Di host, tekan Tampilkan 60 dtk. Lalu pilih Cari host."),
-		statusKind:   ui.NewSignal("info"),
-		connected:    ui.NewSignal(false),
-		paused:       ui.NewSignal(false),
-		copied:       ui.NewSignal(false),
-		volume:       ui.NewSignal(.5),
-		trim:         ui.NewSignal(0.0),
-		autoTrimText: ui.NewSignal(""),
-		confirmOpen:  ui.NewSignal(false),
-		confirmTitle: ui.NewSignal(""),
-		confirmBody:  ui.NewSignal(""),
-		confirmLabel: ui.NewSignal("Ya"),
-		installID:    id,
-		deviceName:   name,
+		updates:         update.New(),
+		visible:         ui.NewSignal(false),
+		searching:       ui.NewSignal(false),
+		results:         ui.NewSignal(new([]lan.Candidate)),
+		hosting:         ui.NewSignal(false),
+		hasPending:      ui.NewSignal(false),
+		hostInfo:        ui.NewSignal(""),
+		channel:         ui.NewSignal(0),
+		address:         ui.NewSignal(""),
+		status:          ui.NewSignal("Di host, tekan Tampilkan 60 dtk. Lalu pilih Cari host."),
+		statusKind:      ui.NewSignal("info"),
+		connected:       ui.NewSignal(false),
+		paused:          ui.NewSignal(false),
+		copied:          ui.NewSignal(false),
+		volume:          ui.NewSignal(.5),
+		trim:            ui.NewSignal(0.0),
+		autoTrimText:    ui.NewSignal(""),
+		hostChannelText: ui.NewSignal(""),
+		confirmOpen:     ui.NewSignal(false),
+		confirmTitle:    ui.NewSignal(""),
+		confirmBody:     ui.NewSignal(""),
+		confirmLabel:    ui.NewSignal("Ya"),
+		installID:       id,
+		deviceName:      name,
 	}
 }
 
@@ -322,6 +324,7 @@ func (m *mobile) stop() {
 	}
 	m.connected.Set(false)
 	m.autoTrimText.Set("")
+	m.hostChannelText.Set("")
 	m.userPaused, m.interrupted = false, false
 	m.paused.Set(false)
 	if m.announced {
@@ -410,6 +413,11 @@ func (m *mobile) refresh() {
 		m.autoTrimText.Set(fmt.Sprintf("Trim otomatis host aktif: %+d ms", ms))
 	} else {
 		m.autoTrimText.Set("")
+	}
+	if active, ch := r.HostChannel(); active && ch >= 0 && ch < len(lan.Channels) {
+		m.hostChannelText.Set("Kanal diatur host: " + lan.Channels[ch])
+	} else {
+		m.hostChannelText.Set("")
 	}
 	switch r.State() {
 	case lan.Reconnecting:
@@ -690,7 +698,11 @@ func (m *mobile) view() {
 				})
 				mDivider()
 				ui.Text("Kanal speaker").Style(s.FontSize(13), s.TextColor(mColorText))
-				ui.Segmented(m.channel, lan.Channels[:]...).FillEqually().Label("Kanal")
+				ui.Show(func() bool { return m.hostChannelText.Get() != "" }, func() {
+					ui.Text(func() string { return m.hostChannelText.Get() }).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(mColorAccent))
+				}, func() {
+					ui.Segmented(m.channel, lan.Channels[:]...).FillEqually().Label("Kanal")
+				})
 			})
 
 			// App Updates Card
