@@ -1,10 +1,10 @@
 # Status — Soryvu
 
-31 Desember 2026 · Rilis publik `v0.5.4` (Windows x64 & Android ARM64)
+1 Januari 2027 · Rilis publik `v0.6.0` (Windows x64 & Android ARM64)
 
 ## Rencana
 
-**Berjalan · v0.6.0 Kalibrasi otomatis (Tahap 1–4 terimplementasi di `feat/auto-calibration-v0.6.0`)** — Opsi A selesai di kode: `internal/calibrate` (DSP + runner + profile store), masking per-peer `/stream`, hook `StartCapture`, protokol TLS backward-compatible (`POST /calibrate/hello` + `cal` di `/frame`), batas `t.queue` 80 paket, UI Desktop (`calibrate_ui.go`) & Mobile (`mobile/main.go`). Menunggu review PR dan uji fisik 3 putaran di `XFW-M18`, `I2216`, dan `Redmi Note 5`. Rencana lokal di `docs/planning/AUTO-CALIBRATION.md`.
+**Selesai · v0.6.0** — Kalibrasi otomatis speaker, masking per-peer `/stream`, protokol TLS backward-compatible (`POST /calibrate/hello` + `cal` di `/frame`), modal konfirmasi in-app untuk seluruh tindakan berisiko (Desktop & Mobile), auto-clear trim saat pindah ke `Siarkan sistem`, dan perbaikan label model Android (PR #10, #11, #12).
 
 **Berjalan · Uji sinkron v0.5.5** — Volume Soryvu 0 membisukan PC saja. PC terdengar terlambat. Build uji build/signed-trim-test terbuka dengan koreksi lokal −80 hingga +350 ms. Bandingkan 0 dan −40 ms dengan koreksi HP nol. Publikasi ditahan, bangun dan tanda tangani ulang paket Windows setelah uji dengar.
 

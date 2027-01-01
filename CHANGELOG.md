@@ -8,17 +8,23 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.6.0] - 2027-01-01
+
 ### Added
 
-- **Auto Calibration `v0.6.0` (beta, Opsi A)**:
-  - Paket DSP pure-Go `internal/calibrate` (`dsp.go`, `session.go`, `profiles.go`, `runner.go`) dengan chirp log-sweep 48 kHz, pilot wake-up, FFT korelasi silang, jadwal berselang-seling, solver trim, perekaman mikrofon fisik in-RAM (mengecualikan `CABLE Output`), verifikasi ulang + auto-rollback, dan penyimpanan profil lokal (`calibration.json`).
-  - Masking per-peer di `/stream` dan hook buffer `StartCapture` (`internal/lan/calibration.go`, `capture_windows.go`, `stream.go`, `host.go`) tanpa menutup capture device maupun menaikkan `epoch` (mendukung APK lama & browser untuk pengukuran).
+- **Kalibrasi Otomatis Speaker** (Desktop & Android, pure-Go tanpa dependency eksternal baru) (PR #10, #11, #12):
+  - Paket DSP `internal/calibrate` (`dsp.go`, `session.go`, `profiles.go`, `runner.go`) dengan chirp log-sweep 48 kHz (`500–6000 Hz`, `40 ms`), pilot wake-up, FFT korelasi silang, jadwal berselang-seling (`TurnMS 750 ms`, `GuardMS 250 ms`), solver trim aman (`PC -50..+350 ms`, `HP -10..+350 ms`), perekaman mikrofon fisik in-RAM (mengecualikan `CABLE Output`), jeda verifikasi `1200 ms`, 1× *closed-loop fine-tune* otomatis saat sisa error `> 5 ms`, auto-rollback, dan penyimpanan profil lokal (`calibration.json`).
+  - Masking per-peer di `/stream` dan hook buffer `StartCapture` (`internal/lan/calibration.go`, `capture_windows.go`, `stream.go`, `host.go`) tanpa menutup capture device maupun menaikkan `epoch` (kompatibel untuk pengukuran APK lama & browser `receiver.html`).
   - Protokol TLS opsional & backward-compatible (`POST /calibrate/hello` + field opsional `cal` pada `/frame`) untuk auto-apply trim ke Android `v0.6.0+` dengan auto-revert saat sesi sementara kedaluwarsa (`internal/lan/receiver.go`, `mobile/main.go`).
-  - Antarmuka **Kalibrasi Otomatis** di `Host LAN` (`calibrate_ui.go`, `network.go`) lengkap dengan pemilih mic fisik, tabel hasil per speaker, estimasi latensi total + peringatan lip-sync, **Simpan profil**, **Pulihkan**, **Terapkan profil**, dan **Hapus profil**.
+  - Antarmuka **Kalibrasi Otomatis** di `Host LAN` (`calibrate_ui.go`, `network.go`) lengkap dengan pemilih mikrofon fisik, tabel hasil per speaker (`Awal | Trim | Uji`), indikator latensi total + peringatan lip-sync, **Simpan profil**, **Pulihkan**, **Terapkan profil**, dan **Hapus profil**.
+- **Modal konfirmasi in-app** (`ui.Dialog` Fluent Dark) untuk tindakan berisiko: `Hapus profil`, `Pulihkan`, `Putuskan`, dan `Hentikan siaran` di Desktop (`confirm.go`, `network.go`, `calibrate_ui.go`), serta `Tutup host` dan `Putuskan` di Mobile (`mobile/main.go`) (PR #12).
 
 ### Fixed
 
-- Menaikkan batas antrean `t.queue` di `internal/lan/playback.go` dari `56` ke `80` paket (`800 ms`) agar `SharedLead (160 ms) + trim (+350 ms)` memiliki headroom aman terhadap packet eviction.
+- Auto-clear trim `Sinkron PC + HP` pada HP saat pindah ke `Siarkan sistem` tanpa menghapus profil tersimpan (`network.go`) (PR #12).
+- Menampilkan nama model Android (`getprop ro.product.model`) dan fallback `Speaker <IP>` di desktop agar perangkat tidak lagi tampil ganda sebagai `localhost` (`mobile/main.go`, `calibrate_ui.go`, `network.go`) (PR #12).
+- Menaikkan batas antrean `t.queue` di `internal/lan/playback.go` dari `56` ke `80` paket (`800 ms`) agar `SharedLead (160 ms) + trim (+350 ms)` memiliki headroom aman terhadap *packet eviction* (PR #11).
+- Menyertakan alasan penolakan spesifik pada error `ErrTooFewPulses` (`internal/calibrate/session.go`) (PR #12).
 
 ## [0.5.5] - 2027-01-01
 
