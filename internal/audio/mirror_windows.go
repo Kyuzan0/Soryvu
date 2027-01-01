@@ -75,7 +75,12 @@ func (m *Mirror) Stop() {
 	m.stopOnce.Do(func() {
 		close(m.quit)
 	})
-	<-m.done
+	// The worker owns its buffers and closes the device. A slow driver must
+	// not stall the UI indefinitely while resetting an output.
+	select {
+	case <-m.done:
+	case <-time.After(50 * time.Millisecond):
+	}
 }
 func (m *Mirror) Result() <-chan error { return m.done }
 
@@ -144,6 +149,11 @@ func (m *Mirror) stream(handle uintptr, pcm []byte, size int) error {
 	defer ticker.Stop()
 	last := time.Now()
 	for i, active := 0, 0; len(pcm) > 0 || active > 0; i = (i + 1) % len(slots) {
+		select {
+		case <-m.quit:
+			return nil
+		default:
+		}
 		b := slots[i]
 		if prepared[i] {
 			for atomic.LoadUint32(&b.hdr.Flags)&1 == 0 {

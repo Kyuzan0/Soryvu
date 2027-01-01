@@ -115,11 +115,24 @@ func (a *app) setRxLine(kind, msg string) {
 
 func (a *app) endLive() {
 	if a.cal != nil {
-		a.cal.stop()
+		c := a.cal
+		c.stop()
+		if c.driver != nil {
+			c.driver.detach()
+			c.driver = nil
+			c.running.Set(false)
+			if ms, ok := c.initialTrims[lan.CalTargetPC]; ok {
+				a.monitorDelay.Set(float64(ms))
+			}
+			c.setStatus("info", "Kalibrasi dihentikan bersama siaran.")
+		}
+		c.autoAppliedKey = ""
+		c.lastCheck = time.Time{}
+		c.manualOverride = false
+		c.result = nil
+		c.hasResult.Set(false)
 	}
-	if a.monitor != nil && a.h != nil {
-		// Clear Sinkron PC+HP calibration trims on phones so switching to
-		// direct Siarkan sistem never inherits leftover delays.
+	if (a.liveOn.Peek() || a.monitor != nil) && a.h != nil {
 		a.h.ClearAllCalibrations()
 	}
 	if a.end != nil {
@@ -141,6 +154,7 @@ func (a *app) disconnect() {
 		a.h.Close()
 		a.h = nil
 	}
+	a.syncSpeakers()
 	if a.r != nil {
 		a.r.Close()
 		a.r = nil
@@ -241,6 +255,9 @@ func (a *app) broadcast(syncPC bool) {
 		}
 		return
 	}
+	if !syncPC {
+		a.h.ClearAllCalibrations()
+	}
 	a.monitor = local
 	a.monitorOn.Set(local != nil)
 	a.liveOn.Set(true)
@@ -249,7 +266,7 @@ func (a *app) broadcast(syncPC bool) {
 	if syncPC {
 		a.setLine("success", "Sinkron aktif · Arahkan aplikasi sumber ke CABLE Input.")
 	} else {
-		a.setLine("success", "Menyiarkan keluaran Windows · Mode cepat")
+		a.setLine("success", "Siarkan sistem aktif · Kalibrasi menyesuaikan HP terhadap speaker PC.")
 	}
 }
 
@@ -308,9 +325,9 @@ func (a *app) tick() {
 		}
 		if a.end != nil {
 			mode = "AUDIO SISTEM"
+			a.checkSavedCalibrationProfile()
 			if a.monitor != nil {
 				mode = "SINKRON"
-				a.checkSavedCalibrationProfile()
 				if a.h.HasSignal() {
 					a.setLine("success", "Sinyal masuk · PC dan HP memakai jadwal yang sama.")
 				} else {
@@ -518,7 +535,7 @@ func (a *app) hostPage() {
 	// System Audio Capture
 	card(func() {
 		sectionLabel("SIARAN AUDIO SISTEM")
-		settingsRow("Audio Windows", "Siarkan YouTube, game, atau aplikasi lain ke speaker terhubung.", func() {
+		settingsRow("Audio Windows · Utama", "Siarkan audio PC langsung tanpa Virtual Cable.", func() {
 			ui.Show(a.liveOn, func() {
 				ui.Button("Hentikan siaran").Style(dangerBtnStyle()).OnClick(func() {
 					a.confirm.ask(
@@ -530,7 +547,12 @@ func (a *app) hostPage() {
 					)
 				})
 			}, func() {
-				ui.Button("Siarkan sistem").Style(secondaryBtnStyle()).Disabled(func() bool { return !a.hosting.Get() }).OnClick(a.live)
+				ui.Button("Siarkan sistem").Style(primaryBtnStyle()).Disabled(func() bool { return !a.hosting.Get() }).OnClick(a.live)
+			})
+		})
+		dividerLine()
+		settingsRow("Sinkron PC + HP · Lanjutan", "Gunakan Virtual Cable bila koreksi HP belum cukup.", func() {
+			ui.Show(func() bool { return !a.liveOn.Get() }, func() {
 				ui.Button("Sinkron PC + HP").Style(secondaryBtnStyle()).Disabled(func() bool { return !a.hosting.Get() }).OnClick(func() { a.broadcast(true) })
 			})
 			ui.Button("Mixer Windows").Style(secondaryBtnStyle()).OnClick(func() {
@@ -627,7 +649,7 @@ func (a *app) settingsPage() {
 				return a.outputChoices
 			}).Label("Speaker WAV tambahan").Style(s.MinWidth(220))
 			ui.Watch(func() string { return a.device.Get() }, func(v, prev string) {
-				if v != prev {
+				if v != prev && !(a.extra == nil && v == outputDisabledLabel) && !(a.extra != nil && a.extra.Name == v) {
 					a.applyOutputByName(v)
 				}
 			})

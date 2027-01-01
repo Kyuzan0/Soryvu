@@ -5,6 +5,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"os"
+	"soryvu/internal/devices"
 	"soryvu/internal/lan"
 	"testing"
 	"time"
@@ -16,11 +17,19 @@ func TestMain(m *testing.M) {
 	}
 	ok := false
 	time.AfterFunc(15*time.Second, func() { os.Exit(2) })
-	run(func(w *mygo.Window) {
+	run(func(w *mygo.Window, a *app) {
+		// Exercise the real Windows message loop with non-stereo saved cards.
+		a.speakers.storePath = ""
+		a.speakers.store = &devices.Store{Devices: []devices.SavedDevice{
+			{ID: "1111111111111111", Name: "Test A", LastChannel: lan.ChannelRight},
+			{ID: "2222222222222222", Name: "Test B", LastChannel: lan.ChannelLeft},
+		}}
+		a.page.Set("speakers")
 		time.AfterFunc(1300*time.Millisecond, func() {
 			mygo.RunOnMain(func() {
 				x, y := w.ContentSize()
-				ok = w.IsVisible() && w.Title() == "Soryvu" && x > 0 && y > 0
+				ok = w.IsVisible() && w.Title() == "Soryvu" && x > 0 && y > 0 &&
+					len(a.speakers.offChSigs) == 2 && a.speakers.offlineVer.Peek() == 0
 				w.Close()
 			})
 		})

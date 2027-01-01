@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/plugins/audiocapture"
 	"io"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -55,7 +56,9 @@ func (h *Host) StartCapture(local *Receiver) (func(), <-chan error, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	h.beginLive(local != nil)
 	done := make(chan error, 1)
-	closed := make(chan struct{})
+	// Fence packet publication only. Driver and mixer cleanup can take much
+	// longer and must not block the window or reset a later broadcast.
+	var publish sync.Mutex
 	if local != nil {
 		go func() {
 			tick := time.NewTicker(400 * time.Millisecond)
@@ -76,7 +79,6 @@ func (h *Host) StartCapture(local *Receiver) (func(), <-chan error, error) {
 		}()
 	}
 	go func() {
-		defer close(closed)
 		defer cancel()
 		defer rec.Close()
 		monitor := playback{localMonitor: true}
@@ -88,17 +90,29 @@ func (h *Host) StartCapture(local *Receiver) (func(), <-chan error, error) {
 				done <- e
 				return
 			}
+			publish.Lock()
 			if ctx.Err() != nil {
+				publish.Unlock()
 				done <- ctx.Err()
 				return
 			}
 			target, _ := h.nextCapturePCM(b)
 			packet := h.pushWithTarget(b, time.Now(), target)
+			publish.Unlock()
 			if local != nil && packet.Seq > 0 {
 				local.Channel(h.LocalChannel())
 				monitor.feed(local, maskPacketFor(packet, CalTargetPC), 0)
 			}
 		}
 	}()
-	return func() { cancel(); rec.RequestStop(); <-closed; h.Idle() }, done, nil
+	return sync.OnceFunc(func() {
+		cancel()
+		if local != nil {
+			local.SetPaused(true)
+		}
+		rec.RequestStop()
+		publish.Lock()
+		h.Idle()
+		publish.Unlock()
+	}), done, nil
 }

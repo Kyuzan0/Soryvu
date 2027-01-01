@@ -155,6 +155,7 @@ func (h *Host) reset(mode string) {
 	h.ring = nil
 	h.seq = 0
 	h.shared = false
+	h.cal = nil
 	h.pingQueue = nil
 	h.lastSignal = time.Time{}
 	h.notify()
@@ -242,6 +243,7 @@ func (h *Host) frame(now time.Time, epoch, after int) Packet {
 		for _, f := range h.ring {
 			if f.Seq > after && f.At+LiveBlock.Milliseconds() > p.Now {
 				p.Seq, p.At, p.Rate, p.Channels, p.PCM = f.Seq, f.At, f.Rate, f.Channels, f.PCM
+				p.Target = f.Target
 				break
 			}
 		}
@@ -371,6 +373,7 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			peer.Name = tp.name
 			peer.RouteID = tp.routeID
 			peer.Channel = tp.channel & 3
+			peer.cal = h.buildPeerCalLocked(peer)
 		}
 		h.peers[key] = peer
 		h.mu.Unlock()
@@ -410,7 +413,8 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.URL.Path == "/calibrate/hello" {
-		h.handleCalHello(w, r, peer)
+		h.mu.Unlock()
+		h.handleCalHello(w, r, key, peer)
 		return
 	}
 	if r.URL.Path != "/frame" {
@@ -436,7 +440,10 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.Cal = peer.cal
 	if h.mode == "live" && q.Get("push") == "1" {
 		p.PCM = nil
-	} else if peer.Channel != ChannelStereo && p.Channels == 2 && len(p.PCM) >= 4 {
+	} else {
+		p = maskPacketFor(p, peer.Code)
+	}
+	if peer.Channel != ChannelStereo && p.Channels == 2 && len(p.PCM) >= 4 {
 		mixed := make([]byte, len(p.PCM))
 		applyChannelPCM(mixed, p.PCM, peer.Channel)
 		p.PCM = mixed

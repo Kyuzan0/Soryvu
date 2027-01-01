@@ -9,6 +9,23 @@ import (
 	"time"
 )
 
+func TestDirectReferenceBeforeMask(t *testing.T) {
+	h := New()
+	h.beginLive(false)
+	h.BeginCalibration()
+	defer h.EndCalibration()
+	w := [][]float64{make([]float64, 1)}
+	h.ReferenceWindows(w)
+	h.EnqueueCalibrationPCM(CalTargetPC, make([]byte, LiveBytes))
+	buf := make([]byte, LiveBytes)
+	buf[1], buf[3] = 64, 64
+	target, active := h.nextCapturePCM(buf)
+	h.ReferenceWindows(nil)
+	if !active || target != CalTargetPC || w[0][0] != .5 || buf[1] != 0 {
+		t.Fatal("wrong loopback reference or stream substitution")
+	}
+}
+
 func TestCalibrationMaskingAndCaptureHook(t *testing.T) {
 	h := New()
 	h.beginLive(true)
