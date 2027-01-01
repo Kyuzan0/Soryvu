@@ -619,7 +619,10 @@ func (a *app) calibrationCard() {
 	c := a.cal
 	ui.Show(a.monitorOn, func() {
 		card(func() {
-			sectionLabel("KALIBRASI OTOMATIS (BETA · v0.6)")
+			ui.Row().Style(s.Align(s.Center), s.Gap(8)).Children(func() {
+				ui.Icon(iconMic).Style(s.Width(16), s.Height(16), s.TextColor(colorAccent))
+				sectionLabel("KALIBRASI OTOMATIS (BETA · v0.6)")
+			})
 			infoBar(c.statusKind, c.status)
 
 			settingsRow("Mikrofon pengukuran", "Hanya aktif selama kalibrasi & disimpan di RAM (CABLE Output dikecualikan).", func() {

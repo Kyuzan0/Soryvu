@@ -47,7 +47,15 @@ type Receiver struct {
 	hostChannelSet atomic.Bool
 	calMu          sync.Mutex
 	calHello       *CalHello
+	reconnectStore ReconnectStore
 	done           chan struct{}
+}
+
+// JoinOptions configures identity and optional reconnect token persistence
+// before the receiver starts its network goroutine (avoiding startup races).
+type JoinOptions struct {
+	Identity *CalHello
+	Store    ReconnectStore
 }
 
 func (r *Receiver) State() State          { return State(r.state.Load()) }
@@ -70,6 +78,10 @@ func (r *Receiver) Ended() bool {
 	}
 }
 func Join(ip string) (*Receiver, error) {
+	return JoinWithOptions(ip, JoinOptions{})
+}
+
+func JoinWithOptions(ip string, opts JoinOptions) (*Receiver, error) {
 	ip, pin, _ := strings.Cut(strings.TrimSpace(ip), "#")
 	ip = strings.TrimSpace(ip)
 	pin = strings.ToLower(strings.TrimSpace(pin))
@@ -85,7 +97,20 @@ func Join(ip string) (*Receiver, error) {
 		return nil, errors.New("Masukkan IP privat host")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	r := &Receiver{pin: pin, cancel: cancel, done: make(chan struct{})}
+	r := &Receiver{
+		pin:            pin,
+		cancel:         cancel,
+		done:           make(chan struct{}),
+		reconnectStore: opts.Store,
+	}
+	if opts.Identity != nil {
+		id := *opts.Identity
+		id.ID = strings.TrimSpace(id.ID)
+		id.Name = strings.TrimSpace(id.Name)
+		id.RouteID = strings.TrimSpace(id.RouteID)
+		id.SupportsTrim = true
+		r.calHello = &id
+	}
 	r.setStatus(Connecting, "Menghubungkan…")
 	r.Volume(50)
 	go r.listen(ctx, "https://"+ip+":4318")
@@ -202,10 +227,22 @@ func (r *Receiver) listen(ctx context.Context, url string) {
 	client := &http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{Proxy: nil, TLSClientConfig: pinned(r.pin)}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer client.CloseIdleConnections()
 	var key string
+	var savedTok string
+	if r.reconnectStore != nil {
+		tok, expMS := r.reconnectStore.Load(r.pin)
+		if len(tok) == reconnectTokenLen && (expMS == 0 || time.Now().UnixMilli() < expMS) {
+			savedTok = tok
+		} else if tok != "" {
+			r.reconnectStore.Clear(r.pin)
+		}
+	}
 	request := func(ctx context.Context, path string, v any) (int, error) {
 		req, _ := http.NewRequestWithContext(ctx, "POST", url+path, nil)
 		req.Header.Set("X-Soryvu", "1")
 		req.Header.Set("X-Session", key)
+		if path == "/join" && savedTok != "" {
+			req.Header.Set("X-Reconnect-Token", savedTok)
+		}
 		res, e := client.Do(req)
 		if e != nil {
 			return 0, e
@@ -216,10 +253,16 @@ func (r *Receiver) listen(ctx context.Context, url string) {
 		}
 		return res.StatusCode, nil
 	}
-	var j struct{ Key, Code string }
+	var j struct {
+		Key, Code string
+		Approved  bool
+	}
 	if code, e := request(ctx, "/join", &j); code != 200 || e != nil || len(j.Key) != 48 || len(j.Code) != 8 {
 		r.setStatus(Disconnected, "Periksa alamat dan sidik jari TLS")
 		return
+	}
+	if savedTok != "" && !j.Approved && r.reconnectStore != nil {
+		r.reconnectStore.Clear(r.pin)
 	}
 	key = j.Key
 	defer func() {
@@ -228,7 +271,10 @@ func (r *Receiver) listen(ctx context.Context, url string) {
 		request(leaveCtx, "/leave", nil)
 	}()
 	r.sendCalHello(ctx, client, url, key)
-	r.setStatus(AwaitingApproval, "Cocokkan kode "+j.Code+" di host")
+	tokenFetched := j.Approved
+	if !j.Approved {
+		r.setStatus(AwaitingApproval, "Cocokkan kode "+j.Code+" di host")
+	}
 	var player playback
 	reset := player.close
 	defer reset()
@@ -246,6 +292,9 @@ func (r *Receiver) listen(ctx context.Context, url string) {
 		start := time.Now()
 		code, err := request(ctx, fmt.Sprintf("/frame?epoch=%d&after=%d&push=1", epoch, seq), &f)
 		if code == 403 {
+			if r.reconnectStore != nil {
+				r.reconnectStore.Clear(r.pin)
+			}
 			r.setStatus(Disconnected, "Ditolak atau sesi berakhir")
 			return
 		}
@@ -253,6 +302,10 @@ func (r *Receiver) listen(ctx context.Context, url string) {
 			lostSince = time.Time{}
 			wait = 450 * time.Millisecond
 			continue
+		}
+		if !tokenFetched && code == 200 && err == nil {
+			tokenFetched = true
+			r.fetchReconnectToken(ctx, client, url, key)
 		}
 		if err != nil || code != 200 {
 			if err != nil {

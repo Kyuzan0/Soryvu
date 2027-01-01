@@ -30,6 +30,10 @@ func TestPreview(t *testing.T) {
 	}
 	a := newApp()
 	tt := ui.NewTester(a.view, 920, 680)
+	if e := tt.Click("Pemutar"); e != nil {
+		t.Fatal(e)
+	}
+	tt.Frame()
 	if e := tt.Click("Audio uji"); e != nil {
 		t.Fatal(e)
 	}

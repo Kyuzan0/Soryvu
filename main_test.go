@@ -38,6 +38,8 @@ func TestControls(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
+	a.page.Set("player")
+	tt.Frame()
 	click("Putar / Jeda")
 	if a.playing {
 		t.Fatal("played empty track")
@@ -92,6 +94,8 @@ func TestLANPair(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
+	a.page.Set("player")
+	tt.Frame()
 	click("Audio uji")
 	defer a.song.Player.Close()
 	a.volume.Set(0)
@@ -160,4 +164,57 @@ func TestMonitorSurvivesLastPeer(t *testing.T) {
 	if !stopped {
 		t.Fatal("explicit stop ignored")
 	}
+}
+
+func TestDefaultLandingPageAndSidebar(t *testing.T) {
+	a := newApp()
+	if got := a.page.Get(); got != "host" {
+		t.Fatalf("default page = %q, want %q", got, "host")
+	}
+	tt := ui.NewTester(a.view, 920, 680)
+	texts := tt.Texts()
+	indexOf := func(label string) int {
+		for i, tx := range texts {
+			if tx == label {
+				return i
+			}
+		}
+		t.Fatalf("label %q not found in %v", label, texts)
+		return -1
+	}
+	iHost := indexOf("Host LAN")
+	iSpeakers := indexOf("Speaker")
+	iReceiver := indexOf("Speaker LAN")
+	iPlayer := indexOf("Pemutar")
+	iSettings := indexOf("Pengaturan")
+	if !(iHost < iSpeakers && iSpeakers < iReceiver && iReceiver < iPlayer && iPlayer < iSettings) {
+		t.Fatalf("unexpected sidebar order: host=%d speakers=%d receiver=%d player=%d settings=%d", iHost, iSpeakers, iReceiver, iPlayer, iSettings)
+	}
+	a.setPlaying(true)
+	tt.Frame()
+	if !containsText(tt.Texts(), "PLAY") {
+		t.Fatalf("expected PLAY badge on Pemutar while playing, got %v", tt.Texts())
+	}
+	a.setPlaying(false)
+	tt.Frame()
+	if tt.HasText("PLAY") {
+		t.Fatal("PLAY badge still visible after stop")
+	}
+	if tt.HasText("Volume monitor PC") {
+		t.Fatal("monitor control visible without local playback")
+	}
+	a.monitorOn.Set(true)
+	tt.Frame()
+	if !tt.HasText("Volume monitor PC") {
+		t.Fatal("missing monitor volume on host page")
+	}
+}
+
+func containsText(list []string, target string) bool {
+	for _, s := range list {
+		if s == target {
+			return true
+		}
+	}
+	return false
 }

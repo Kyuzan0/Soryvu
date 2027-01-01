@@ -8,6 +8,27 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.6.3] - 2027-01-02
+
+### Added
+
+- 20 ikon SVG baru dan galeri aset (`assets/images/icons.svg`, `tools/assets/gallery.go`). Ikon speaker, keluaran PC, kalibrasi, koneksi, koreksi waktu, dan kanal digunakan di desktop atau Android.
+- Kontrol **Volume monitor PC** di **Host LAN** saat mode Sinkron aktif dan badge `PLAY` pada sidebar **Pemutar**.
+- Tombol **Lupakan** (dengan modal konfirmasi) pada kartu speaker jarak jauh di tab **Speaker** untuk mencabut akses dan memutuskan sesi secara instan.
+- Penyambungan ulang otomatis aman menggunakan **token acak 192-bit terbitan host** (`POST /reconnect/token`, disimpan sebagai hash SHA-256) dengan masa berlaku tetap **24 jam** sejak persetujuan (`X-Reconnect-Token`) dan persistensi sisi Android (`reconnect.json` via `JoinWithOptions`).
+
+### Changed
+
+- **Host LAN** menjadi halaman awal desktop dengan urutan sidebar `Utama` (`Host LAN`, `Speaker`, `Speaker LAN`) dan `Alat & Sistem` (`Pemutar`, `Pengaturan`).
+- Kartu speaker diurutkan deterministik berdasarkan nama, IP, dan kode (`ActivePeers()`).
+- Saat aplikasi dibuka atau sebelum unduhan baru, updater membersihkan paket versi terpasang, versi lama, dan paket kedaluwarsa (`soryvu-update-<angka>`) tanpa menghapus folder secara rekursif.
+
+### Security
+
+- Auto-reconnect tidak lagi memakai `X-Device-Id` sebagai bukti otorisasi; token reconnect terpisah hanya diberikan sekali setelah persetujuan manual dan masa berlaku 24 jam tidak diperpanjang oleh disconnect/reconnect/perubahan metadata.
+- Identitas dan store reconnect Android dioper sebelum goroutine jaringan dimulai (`JoinWithOptions`) untuk mencegah race condition koneksi awal.
+- Migrasi installer Windows (`scripts/soryvu-installer.nsi`) tidak lagi menjalankan `Uninstall.exe` dari `%LOCALAPPDATA%` sebagai administrator, memeriksa *reparse point* sebelum menghapus berkas lama, dan hanya membersihkan registrasi `HKCU` bila biner lama terbukti sudah terhapus.
+
 ## [0.6.2] - 2027-01-01
 
 ### Added

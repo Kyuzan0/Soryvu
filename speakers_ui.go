@@ -163,7 +163,7 @@ func (a *app) swapSpeakerChannels() {
 }
 
 func (a *app) speakersPage() {
-	pageHeader(iconModeSpeaker, "Speaker", "Kelola seluruh perangkat keluaran dan atur kanal Kiri / Kanan per speaker.", nil)
+	pageHeader(iconPair, "Speaker", "Kelola seluruh perangkat keluaran dan atur kanal Kiri / Kanan per speaker.", nil)
 
 	ui.Show(func() bool { return !a.hosting.Get() }, func() {
 		card(func() {
@@ -194,7 +194,7 @@ func (a *app) speakersPage() {
 						ui.Row().Style(s.Align(s.Center), s.Gap(10), s.Grow(1), s.Shrink(1)).Children(func() {
 							ic := iconModeSpeaker
 							if e.isPC {
-								ic = iconRadio
+								ic = iconPC
 							}
 							ui.Box().Style(
 								s.Width(34),
@@ -222,6 +222,22 @@ func (a *app) speakersPage() {
 								a.h.PingSpeaker(e.key)
 							}
 						})
+						if !e.isPC {
+							ui.Button("Lupakan").Style(dangerBtnStyle(), s.Height(30), s.PaddingX(12)).OnClick(func() {
+								a.confirm.ask(
+									"Lupakan "+e.name+"?",
+									"Koneksi speaker akan diputus dan izin sambung ulang 24 jam akan dicabut.",
+									"Lupakan",
+									true,
+									func() {
+										if a.h != nil {
+											a.h.ForgetPeer(e.key)
+											a.syncSpeakers()
+										}
+									},
+								)
+							})
+						}
 					})
 					dividerLine()
 					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
