@@ -5,11 +5,21 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
 	"time"
 )
+
+const (
+	// ExportSchema identifies Soryvu's standalone calibration result JSON format.
+	ExportSchema  = "soryvu-calibration-v1"
+	maxImportSize = 1 << 20 // 1 MiB
+)
+
+var ErrInvalidProfile = errors.New("format profil kalibrasi tidak valid")
 
 // Profile stores a verified calibration result bound to the PC output ID and
 // paired peer installation IDs (never matched by IP address or name alone).
@@ -27,6 +37,42 @@ type Profile struct {
 	NeedsConfirm bool               `json:"needsConfirm,omitempty"`
 }
 
+// Validate checks that a profile has safe bounds and required identifiers.
+func (p Profile) Validate() error {
+	if p.PCOutputID == "" {
+		return fmt.Errorf("%w: pcOutputId kosong", ErrInvalidProfile)
+	}
+	if p.SampleRate < 8000 || p.SampleRate > 192000 {
+		return fmt.Errorf("%w: sampleRate %d tidak valid", ErrInvalidProfile, p.SampleRate)
+	}
+	if len(p.TrimsMS) == 0 {
+		return fmt.Errorf("%w: daftar trimsMs kosong", ErrInvalidProfile)
+	}
+	for id, trim := range p.TrimsMS {
+		minTrim := -10
+		if id == DefaultPCID {
+			minTrim = -80
+		}
+		if trim < minTrim || trim > 350 {
+			return fmt.Errorf("%w: trim %s = %d ms di luar rentang [%d..350]", ErrInvalidProfile, id, trim, minTrim)
+		}
+	}
+	return nil
+}
+
+// ExportedCalibration is the standalone JSON report written when the user
+// explicitly exports a calibration result to disk.
+type ExportedCalibration struct {
+	Schema             string             `json:"schema"`
+	SavedAt            time.Time          `json:"savedAt"`
+	Profile            Profile            `json:"profile"`
+	BaselineMS         map[string]float64 `json:"baselineMs,omitempty"`
+	VerifiedMS         map[string]float64 `json:"verifiedMs,omitempty"`
+	EffectiveLatencyMS int                `json:"effectiveLatencyMs"`
+	LipSyncWarning     bool               `json:"lipSyncWarning"`
+	ManualOnly         []string           `json:"manualOnly,omitempty"`
+}
+
 // ProfileStore persists calibration profiles locally in JSON.
 type ProfileStore struct {
 	Profiles []Profile `json:"profiles"`
@@ -39,6 +85,43 @@ func DefaultProfilePath() (string, error) {
 		return "", err
 	}
 	return filepath.Join(dir, "Soryvu", "calibration.json"), nil
+}
+
+func writeFileAtomic(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, ".soryvu-cal-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	cleanup := func() {
+		_ = f.Close()
+		_ = os.Remove(tmp)
+	}
+	if _, err := f.Write(data); err != nil {
+		cleanup()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := f.Chmod(0o600); err != nil {
+		cleanup()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 // LoadProfiles reads profiles from path, returning an empty store if missing.
@@ -57,24 +140,72 @@ func LoadProfiles(path string) (*ProfileStore, error) {
 	return &s, nil
 }
 
-// Save writes the profile store atomically with private file permissions.
+// Save writes the profile store atomically and durably (fsync + rename).
 func (s *ProfileStore) Save(path string) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
+	data = append(data, '\n')
+	return writeFileAtomic(path, data)
+}
+
+// ExportFile writes a standalone validated calibration report JSON to path.
+func ExportFile(path string, exp ExportedCalibration) error {
+	if exp.Schema == "" {
+		exp.Schema = ExportSchema
+	}
+	if exp.SavedAt.IsZero() {
+		exp.SavedAt = time.Now()
+	}
+	if err := exp.Profile.Validate(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	data, err := json.MarshalIndent(exp, "", "  ")
+	if err != nil {
 		return err
 	}
-	return nil
+	data = append(data, '\n')
+	return writeFileAtomic(path, data)
+}
+
+// ImportProfile reads and validates a profile from an exported report JSON,
+// a single Profile JSON, or a ProfileStore JSON file.
+func ImportProfile(path string) (Profile, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return Profile{}, err
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxImportSize+1))
+	if err != nil {
+		return Profile{}, err
+	}
+	if len(data) > maxImportSize {
+		return Profile{}, fmt.Errorf("%w: ukuran file melebihi 1 MB", ErrInvalidProfile)
+	}
+	var exp ExportedCalibration
+	if err := json.Unmarshal(data, &exp); err == nil && exp.Schema == ExportSchema {
+		if err := exp.Profile.Validate(); err != nil {
+			return Profile{}, err
+		}
+		return exp.Profile, nil
+	}
+	var store ProfileStore
+	if err := json.Unmarshal(data, &store); err == nil && len(store.Profiles) > 0 {
+		if err := store.Profiles[0].Validate(); err != nil {
+			return Profile{}, err
+		}
+		return store.Profiles[0], nil
+	}
+	var p Profile
+	if err := json.Unmarshal(data, &p); err != nil {
+		return Profile{}, fmt.Errorf("%w: %v", ErrInvalidProfile, err)
+	}
+	if err := p.Validate(); err != nil {
+		return Profile{}, err
+	}
+	return p, nil
 }
 
 // NewProfileID returns a random 12-byte hex identifier.
