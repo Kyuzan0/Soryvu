@@ -8,9 +8,10 @@ import (
 // All desktop outputs use the same presentation clock, including the PC
 // monitor of the cable. Never hold the timeline mutex across mixer calls.
 type playback struct {
-	t     *timeline
-	p     *audio.Player
-	epoch int
+	localMonitor bool
+	t            *timeline
+	p            *audio.Player
+	epoch        int
 }
 
 func (m *playback) close() {
@@ -37,6 +38,7 @@ func (m *playback) feed(r *Receiver, f Packet, shift int64) {
 		m.close()
 		m.epoch = f.Epoch
 		m.t = &timeline{receiver: r, rate: f.Rate, channels: f.Channels, clock: shift - f.HostLag, live: f.Mode == "live" || f.Mode == ""}
+		m.t.localMonitor = m.localMonitor
 		m.p = audio.NewPlayer(m.t)
 	}
 	pos := m.p.Position()

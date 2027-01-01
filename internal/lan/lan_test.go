@@ -186,6 +186,97 @@ func TestSignalExpiry(t *testing.T) {
 	}
 }
 
+func TestAdvanceOnlyLocalMonitor(t *testing.T) {
+	for _, tc := range []struct {
+		local               bool
+		delay, blocks, want int
+	}{
+		{true, -40, 16, 5},
+		{true, -100, 16, 9},
+		{false, -80, 16, 2},
+		{true, -80, 3, 3},
+		{true, 0, 16, 1},
+	} {
+		r := &Receiver{}
+		r.Volume(100)
+		r.Delay(tc.delay)
+		start := time.Now().UnixMilli() + 40
+		d := timeline{rate: 48000, channels: 2, receiver: r, next: start * 48, live: true, localMonitor: tc.local}
+		for i := 0; i < tc.blocks; i++ {
+			pcm := make([]byte, LiveBytes)
+			pcm[1] = byte(i + 1)
+			d.queue = append(d.queue, Packet{At: start + int64(i*10), PCM: pcm})
+		}
+		buf := make([]float32, 960)
+		d.Read(buf)
+		if got := int(buf[0] * 128); got != tc.want {
+			t.Fatalf("%+v: got block %d", tc, got)
+		}
+	}
+}
+
+func TestLiveMonitorChangeDuringPlayback(t *testing.T) {
+	r := &Receiver{}
+	r.Volume(100)
+	start := time.Now().UnixMilli() + 40
+	d := timeline{rate: 48000, channels: 2, receiver: r, next: start * 48, live: true}
+	buf := make([]float32, 960)
+	for i := 0; i < 32; i++ {
+		pcm := make([]byte, LiveBytes)
+		pcm[1] = byte(i + 1)
+		d.queue = append(d.queue, Packet{At: start + int64(i*10), PCM: pcm})
+	}
+	for i := 0; i < 32; i++ {
+		if i == 5 {
+			r.Delay(80)
+		}
+		if i == 24 {
+			r.Delay(0)
+		}
+		d.clock = start + int64(i*10) - time.Now().UnixMilli() - 40
+		d.Read(buf)
+		want := i + 1
+		switch {
+		case i >= 5 && i < 13:
+			want = 0
+		case i >= 13 && i < 24:
+			want -= 8
+		}
+		if got := int(buf[0] * 128); got != want {
+			t.Fatalf("block %d: got %d, want %d", i, got, want)
+		}
+	}
+}
+
+func TestMonitorDelayKeepsRemoteOnSchedule(t *testing.T) {
+	for _, ms := range []int{10, 80, 350} {
+		pc, phone := &Receiver{}, &Receiver{}
+		pc.Delay(ms)
+		for _, r := range []*Receiver{pc, phone} {
+			r.Volume(100)
+			now := time.Now().UnixMilli() + 40
+			pcm := make([]byte, LiveBytes)
+			pcm[1] = 64
+			d := timeline{rate: 48000, channels: 2, receiver: r, next: now * 48, live: true,
+				queue: []Packet{{At: now, PCM: pcm}}}
+			buf := make([]float32, 960)
+			if r == pc {
+				d.Read(buf)
+				if buf[0] != 0 || len(d.queue) != 1 {
+					t.Fatal("monitor did not retain pulse", ms)
+				}
+				// Simulate the mixer reaching the delayed presentation time.
+				d.next = (now + int64(ms)) * 48
+				d.clock = int64(ms)
+			}
+			d.Read(buf)
+			if buf[0] != .5 || r.rendered.Load() != 480 {
+				t.Fatal("pulse missed its target", ms, r == pc)
+			}
+		}
+	}
+}
+
 func TestLiveTrimAndChannel(t *testing.T) {
 	for _, ms := range []int{-350, 0, 350} {
 		r := &Receiver{}

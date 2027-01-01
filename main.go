@@ -18,16 +18,16 @@ import (
 type app struct {
 	updates *update.Controller
 	*network
-	tray                      *mygo.Tray
-	trayKey                   string
-	outputError               func() error
-	song                      *audio.Song
-	page, role, statusKind    *ui.Signal[string]
-	navAudioOpen, navSysOpen  *ui.Signal[bool]
-	title, status, clock      *ui.Signal[string]
-	volume, progress          *ui.Signal[float64]
-	playing                   bool
-	generation                int
+	tray                     *mygo.Tray
+	trayKey                  string
+	outputError              func() error
+	song                     *audio.Song
+	page, role, statusKind   *ui.Signal[string]
+	navAudioOpen, navSysOpen *ui.Signal[bool]
+	title, status, clock     *ui.Signal[string]
+	volume, progress         *ui.Signal[float64]
+	playing                  bool
+	generation               int
 }
 
 func newApp() *app {
@@ -345,6 +345,11 @@ func (a *app) view() {
 	ui.Watch(func() float64 { return a.level.Get() }, func(v, _ float64) {
 		if a.mirror != nil {
 			a.mirror.Volume(int(v * 100))
+		}
+	})
+	ui.Watch(func() float64 { return a.monitorDelay.Get() }, func(v, _ float64) {
+		if a.monitor != nil {
+			a.monitor.Delay(int(v))
 		}
 	})
 	ui.Watch(func() float64 { return a.delay.Get() }, func(v, _ float64) {
