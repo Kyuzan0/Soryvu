@@ -36,6 +36,7 @@ func (h *Host) stream(w http.ResponseWriter, r *http.Request, key string, epoch 
 		}
 		wake := h.wake
 		shared := h.shared
+		peerCode := peer.Code
 		var pkt Packet
 		if n := len(h.ring); n > 0 {
 			newest := h.ring[n-1]
@@ -65,7 +66,11 @@ func (h *Host) stream(w http.ResponseWriter, r *http.Request, key string, epoch 
 		if shared {
 			wire[12] = 1
 		}
-		copy(wire[16:], pkt.PCM)
+		if pkt.Target != "" && pkt.Target != CalTargetAll && pkt.Target != peerCode {
+			clear(wire[16:])
+		} else {
+			copy(wire[16:], pkt.PCM)
+		}
 		rc.SetWriteDeadline(time.Now().Add(2 * time.Second))
 		if _, e := w.Write(wire[:]); e != nil {
 			return

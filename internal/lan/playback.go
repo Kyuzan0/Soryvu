@@ -46,7 +46,9 @@ func (m *playback) feed(r *Receiver, f Packet, shift int64) {
 	t.mu.Lock()
 	m.followReference(time.Now().UnixMilli(), shift, f.HostLag, pos)
 	t.queue = append(t.queue, f)
-	if len(t.queue) > 56 {
+	// Keep 80 blocks (800 ms) so SharedLead (160 ms) + max trim (+350 ms) retains
+	// generous jitter headroom before older packets are evicted.
+	if len(t.queue) > 80 {
 		t.queue[0] = Packet{}
 		t.queue = t.queue[1:]
 	}

@@ -35,6 +35,7 @@ type network struct {
 	channel                                                 *ui.Signal[int]
 	delay, monitorDelay                                     *ui.Signal[float64]
 	monitorOn                                               *ui.Signal[bool]
+	cal                                                     *calUI
 	start                                                   time.Time
 }
 
@@ -84,6 +85,7 @@ func networkUI() *network {
 		delay:         ui.NewSignal(0.0),
 		monitorDelay:  ui.NewSignal(0.0),
 		monitorOn:     ui.NewSignal(false),
+		cal:           newCalUI(),
 	}
 }
 
@@ -93,6 +95,9 @@ func (a *app) setLine(kind, msg string) {
 }
 
 func (a *app) endLive() {
+	if a.cal != nil {
+		a.cal.stop()
+	}
 	if a.end != nil {
 		a.end()
 		a.liveOn.Set(false)
@@ -260,7 +265,11 @@ func (a *app) tick() {
 		a.peerCount.Set(n)
 		if pending.Code != "" {
 			a.hasPending.Set(true)
-			a.request.Set(pending.IP + "  ·  " + pending.Code)
+			label := pending.IP + "  ·  " + pending.Code
+			if pending.Name != "" {
+				label = pending.Name + "  ·  " + label
+			}
+			a.request.Set(label)
 		} else {
 			a.hasPending.Set(false)
 			a.request.Set("Belum ada permintaan")
@@ -273,6 +282,7 @@ func (a *app) tick() {
 			mode = "AUDIO SISTEM"
 			if a.monitor != nil {
 				mode = "SINKRON"
+				a.checkSavedCalibrationProfile()
 				if a.h.HasSignal() {
 					a.setLine("success", "Sinyal masuk · PC dan HP memakai jadwal yang sama.")
 				} else {
@@ -475,6 +485,7 @@ func (a *app) hostPage() {
 			})
 		})
 	})
+	a.calibrationCard()
 }
 
 func (a *app) receiverPage() {
