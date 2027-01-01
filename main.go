@@ -419,6 +419,7 @@ func (a *app) view() {
 		})
 	})
 	a.updates.Dialogs()
+	a.confirm.Dialogs()
 }
 
 func main() { run(nil) }

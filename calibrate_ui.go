@@ -30,6 +30,7 @@ type calUI struct {
 	status       *ui.Signal[string]
 	statusKind   *ui.Signal[string]
 	hasResult    *ui.Signal[bool]
+	profileSaved *ui.Signal[bool]
 	hasProfile   *ui.Signal[bool]
 	needsConfirm *ui.Signal[bool]
 	lipSyncWarn  *ui.Signal[bool]
@@ -73,6 +74,7 @@ func newCalUI() *calUI {
 		status:       ui.NewSignal("Jeda musik sumber, letakkan mikrofon di posisi dengar, lalu klik Mulai kalibrasi."),
 		statusKind:   ui.NewSignal("info"),
 		hasResult:    ui.NewSignal(false),
+		profileSaved: ui.NewSignal(false),
 		hasProfile:   ui.NewSignal(false),
 		needsConfirm: ui.NewSignal(false),
 		lipSyncWarn:  ui.NewSignal(false),
@@ -323,6 +325,7 @@ func (a *app) startCalibration() {
 	}
 	c.initialTrims = initial
 	c.hasResult.Set(false)
+	c.profileSaved.Set(false)
 	c.manualNote.Set("")
 	c.running.Set(true)
 	c.setStatus("info", "Memulai kalibrasi…")
@@ -419,6 +422,7 @@ func (a *app) saveCalibrationProfile() {
 	}
 	c.savedProfile = &prof
 	c.hasProfile.Set(true)
+	c.profileSaved.Set(true)
 	c.needsConfirm.Set(false)
 	c.setStatus("success", "Profil kalibrasi disimpan di komputer ini.")
 }
@@ -443,6 +447,7 @@ func (a *app) restoreCalibration() {
 		a.h.ClearAllCalibrations()
 	}
 	c.hasResult.Set(false)
+	c.profileSaved.Set(false)
 	c.setStatus("info", "Koreksi dipulihkan ke nilai awal.")
 }
 
@@ -457,6 +462,7 @@ func (a *app) deleteCalibrationProfile() {
 	}
 	c.savedProfile = nil
 	c.hasProfile.Set(false)
+	c.profileSaved.Set(false)
 	c.needsConfirm.Set(false)
 	if a.h != nil {
 		a.h.ClearAllCalibrations()
@@ -484,15 +490,33 @@ func (a *app) calibrationCard() {
 					ui.Button("Batal").Style(dangerBtnStyle()).OnClick(c.stop)
 				}, func() {
 					ui.Button("Mulai kalibrasi").Style(primaryBtnStyle()).OnClick(a.startCalibration)
-					ui.Show(c.hasResult, func() {
+					ui.Show(func() bool { return c.hasResult.Get() && !c.profileSaved.Get() }, func() {
 						ui.Button("Simpan profil").Style(secondaryBtnStyle()).OnClick(a.saveCalibrationProfile)
-						ui.Button("Pulihkan").Style(secondaryBtnStyle()).OnClick(a.restoreCalibration)
+					})
+					ui.Show(c.hasResult, func() {
+						ui.Button("Pulihkan").Style(secondaryBtnStyle()).OnClick(func() {
+							a.confirm.ask(
+								"Pulihkan koreksi awal?",
+								"Seluruh koreksi waktu pada PC dan HP akan dikembalikan ke nilai sebelum kalibrasi.",
+								"Pulihkan",
+								false,
+								a.restoreCalibration,
+							)
+						})
+					})
+					ui.Show(func() bool { return c.hasProfile.Get() && c.needsConfirm.Get() && !c.hasResult.Get() }, func() {
+						ui.Button("Terapkan profil").Style(secondaryBtnStyle()).OnClick(a.applySavedProfile)
 					})
 					ui.Show(c.hasProfile, func() {
-						ui.Show(c.needsConfirm, func() {
-							ui.Button("Terapkan profil").Style(secondaryBtnStyle()).OnClick(a.applySavedProfile)
+						ui.Button("Hapus profil").Style(dangerBtnStyle()).OnClick(func() {
+							a.confirm.ask(
+								"Hapus profil kalibrasi?",
+								"Profil tersimpan akan dihapus permanen dari komputer ini dan trim otomatis di HP akan dibersihkan.",
+								"Hapus profil",
+								true,
+								a.deleteCalibrationProfile,
+							)
 						})
-						ui.Button("Hapus profil").Style(dangerBtnStyle()).OnClick(a.deleteCalibrationProfile)
 					})
 				})
 			})

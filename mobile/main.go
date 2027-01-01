@@ -176,6 +176,10 @@ type mobile struct {
 	connected, paused, copied          *ui.Signal[bool]
 	volume, trim                       *ui.Signal[float64]
 	autoTrimText                       *ui.Signal[string]
+	confirmOpen                        *ui.Signal[bool]
+	confirmTitle, confirmBody          *ui.Signal[string]
+	confirmLabel                       *ui.Signal[string]
+	confirmAction                      func()
 	installID, deviceName              string
 	userPaused, interrupted, announced bool
 	published                          mygo.PlaybackState
@@ -228,9 +232,51 @@ func newMobile() *mobile {
 		volume:       ui.NewSignal(.5),
 		trim:         ui.NewSignal(0.0),
 		autoTrimText: ui.NewSignal(""),
+		confirmOpen:  ui.NewSignal(false),
+		confirmTitle: ui.NewSignal(""),
+		confirmBody:  ui.NewSignal(""),
+		confirmLabel: ui.NewSignal("Ya"),
 		installID:    id,
 		deviceName:   name,
 	}
+}
+
+func (m *mobile) askConfirm(title, body, label string, fn func()) {
+	m.confirmTitle.Set(title)
+	m.confirmBody.Set(body)
+	m.confirmLabel.Set(label)
+	m.confirmAction = fn
+	m.confirmOpen.Set(true)
+}
+
+func (m *mobile) confirmDialog() {
+	ui.Dialog(m.confirmOpen, func(panel ui.Element) {
+		panel.Style(
+			s.Padding(20),
+			s.Gap(12),
+			s.Radius(12),
+			s.Background(mColorCard),
+			s.BorderWidth(1),
+			s.BorderColor(mColorCardBorder),
+			s.MaxWidth(360),
+		)
+		ui.Text(func() string { return m.confirmTitle.Get() }).Style(s.FontSize(16), s.FontWeight(s.Semibold), s.TextColor(mColorText))
+		ui.Text(func() string { return m.confirmBody.Get() }).Style(s.FontSize(13), s.TextColor(mColorTextMuted), s.Width(s.Fill))
+		ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+			ui.Button("Batal").Style(mSecondaryBtn(), s.Grow(1), s.Shrink(1)).OnClick(func() {
+				m.confirmOpen.Set(false)
+				m.confirmAction = nil
+			})
+			ui.Button(func() string { return m.confirmLabel.Get() }).Style(mDangerBtn(), s.Grow(1), s.Shrink(1)).OnClick(func() {
+				fn := m.confirmAction
+				m.confirmOpen.Set(false)
+				m.confirmAction = nil
+				if fn != nil {
+					fn()
+				}
+			})
+		})
+	})
 }
 
 func (m *mobile) setStatus(kind, msg string) {
@@ -556,7 +602,14 @@ func (m *mobile) view() {
 							}
 						})
 					})
-					ui.Button("Tutup host").Style(mDangerBtn()).OnClick(func() { m.stop(); m.status.Set("Host ditutup") })
+					ui.Button("Tutup host").Style(mDangerBtn()).OnClick(func() {
+						m.askConfirm(
+							"Tutup host WAV?",
+							"Seluruh speaker yang terhubung ke host ini akan terputus.",
+							"Tutup host",
+							func() { m.stop(); m.status.Set("Host ditutup") },
+						)
+					})
 				}, func() {
 					ui.Show(func() bool { return !m.connected.Get() }, func() {
 						mSectionLabel("TEMUKAN ATAU GABUNG HOST")
@@ -606,7 +659,14 @@ func (m *mobile) view() {
 						}, func() {
 							ui.Button("Jeda HP").Style(mPrimaryBtn()).OnClick(func() { m.command(mygo.MediaPause) })
 						})
-						ui.Button("Putuskan").Style(mDangerBtn()).OnClick(func() { m.command(mygo.MediaStop) })
+						ui.Button("Putuskan").Style(mDangerBtn()).OnClick(func() {
+							m.askConfirm(
+								"Putuskan dari host?",
+								"Pemutaran speaker pada HP ini akan dihentikan.",
+								"Putuskan",
+								func() { m.command(mygo.MediaStop) },
+							)
+						})
 					})
 				})
 			})
@@ -673,6 +733,7 @@ func (m *mobile) view() {
 		}
 	})
 	m.updates.Dialogs()
+	m.confirmDialog()
 }
 
 func main() {

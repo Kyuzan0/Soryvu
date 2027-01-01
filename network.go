@@ -37,6 +37,7 @@ type network struct {
 	delay, monitorDelay                                     *ui.Signal[float64]
 	monitorOn                                               *ui.Signal[bool]
 	cal                                                     *calUI
+	confirm                                                 *confirmModal
 	start                                                   time.Time
 }
 
@@ -87,6 +88,7 @@ func networkUI() *network {
 		monitorDelay:  ui.NewSignal(0.0),
 		monitorOn:     ui.NewSignal(false),
 		cal:           newCalUI(),
+		confirm:       newConfirmModal(),
 	}
 }
 
@@ -98,6 +100,11 @@ func (a *app) setLine(kind, msg string) {
 func (a *app) endLive() {
 	if a.cal != nil {
 		a.cal.stop()
+	}
+	if a.monitor != nil && a.h != nil {
+		// Clear Sinkron PC+HP calibration trims on phones so switching to
+		// direct Siarkan sistem never inherits leftover delays.
+		a.h.ClearAllCalibrations()
 	}
 	if a.end != nil {
 		a.end()
@@ -388,7 +395,15 @@ func (a *app) hostPage() {
 		settingsRow("Alamat adaptor LAN", "Pilih IP privat lokal atau 127.0.0.1 untuk USB ADB.", func() {
 			ui.Select(a.addr, func() []string { return a.ipChoices }).Label("Alamat IP").Disabled(a.hosting).Style(s.MinWidth(168))
 			ui.Button("Mulai host").Style(primaryBtnStyle()).Disabled(func() bool { return a.hosting.Get() || a.receiving.Get() }).OnClick(a.startHost)
-			ui.Button("Putuskan").Style(dangerBtnStyle()).Disabled(func() bool { return !a.hosting.Get() && !a.receiving.Get() }).OnClick(a.disconnect)
+			ui.Button("Putuskan").Style(dangerBtnStyle()).Disabled(func() bool { return !a.hosting.Get() && !a.receiving.Get() }).OnClick(func() {
+				a.confirm.ask(
+					"Putuskan sesi LAN?",
+					"Host atau koneksi ke speaker LAN akan ditutup. Perangkat yang terhubung akan terputus.",
+					"Putuskan",
+					true,
+					a.disconnect,
+				)
+			})
 		})
 		ui.Show(a.hosting, func() {
 			dividerLine()
@@ -465,7 +480,15 @@ func (a *app) hostPage() {
 		sectionLabel("SIARAN AUDIO SISTEM")
 		settingsRow("Audio Windows", "Siarkan YouTube, game, atau aplikasi lain ke speaker terhubung.", func() {
 			ui.Show(a.liveOn, func() {
-				ui.Button("Hentikan siaran").Style(dangerBtnStyle()).OnClick(a.live)
+				ui.Button("Hentikan siaran").Style(dangerBtnStyle()).OnClick(func() {
+					a.confirm.ask(
+						"Hentikan siaran sistem?",
+						"Siaran audio ke seluruh speaker terhubung akan dihentikan. Trim sementara di HP juga akan dibersihkan.",
+						"Hentikan",
+						true,
+						a.live,
+					)
+				})
 			}, func() {
 				ui.Button("Siarkan sistem").Style(secondaryBtnStyle()).Disabled(func() bool { return !a.hosting.Get() }).OnClick(a.live)
 				ui.Button("Sinkron PC + HP").Style(secondaryBtnStyle()).Disabled(func() bool { return !a.hosting.Get() }).OnClick(func() { a.broadcast(true) })
@@ -517,7 +540,15 @@ func (a *app) receiverPage() {
 			})
 			ui.Button("Gabung").Style(primaryBtnStyle()).Disabled(func() bool { return a.hosting.Get() || a.receiving.Get() }).OnClick(a.connect)
 			ui.Show(a.receiving, func() {
-				ui.Button("Putuskan").Style(dangerBtnStyle()).OnClick(a.disconnect)
+				ui.Button("Putuskan").Style(dangerBtnStyle()).OnClick(func() {
+					a.confirm.ask(
+						"Putuskan dari host?",
+						"Koneksi ke host LAN ini akan ditutup.",
+						"Putuskan",
+						true,
+						a.disconnect,
+					)
+				})
 			})
 		})
 	})
