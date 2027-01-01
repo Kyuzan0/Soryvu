@@ -1,5 +1,6 @@
 {
-  "name": "Soryvu Mobile",
+  "name": "Soryvu",
+  "slug": "soryvu-mobile",
   "identifier": "local.soryvu.receiver",
   "version": "0.6.0",
   "icon": "../resources/icon.png",
