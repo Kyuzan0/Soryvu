@@ -31,6 +31,7 @@ type Peer struct {
 	Name         string
 	RouteID      string
 	CanCalibrate bool
+	Channel      int
 	cal          *CalCommand
 	seen         time.Time
 	allowed      bool
@@ -67,7 +68,9 @@ type Host struct {
 	seq            int
 	wake           chan struct{}
 	shared         bool
+	localChannel   int
 	cal            *calState
+	pingQueue      []calBlock
 }
 
 func Addresses() []string {
@@ -140,6 +143,7 @@ func (h *Host) reset(mode string) {
 	h.ring = nil
 	h.seq = 0
 	h.shared = false
+	h.pingQueue = nil
 	h.lastSignal = time.Time{}
 	h.notify()
 }
@@ -374,6 +378,10 @@ func (h *Host) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p.Cal = peer.cal
 	if h.mode == "live" && q.Get("push") == "1" {
 		p.PCM = nil
+	} else if peer.Channel != ChannelStereo && p.Channels == 2 && len(p.PCM) >= 4 {
+		mixed := make([]byte, len(p.PCM))
+		applyChannelPCM(mixed, p.PCM, peer.Channel)
+		p.PCM = mixed
 	}
 	h.mu.Unlock()
 	json.NewEncoder(w).Encode(p)

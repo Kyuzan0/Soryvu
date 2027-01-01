@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -268,6 +269,17 @@ func (a *app) applySavedProfile() {
 			}
 		}
 	}
+	if prof.Channels != nil {
+		if pcCh, ok := prof.Channels[calibrate.DefaultPCID]; ok {
+			a.h.SetLocalChannel(pcCh)
+		}
+		for _, p := range a.h.ActivePeers() {
+			if ch, ok := prof.Channels[p.InstallID]; ok {
+				a.h.SetPeerChannel(p.Code, ch)
+			}
+		}
+		a.syncSpeakers()
+	}
 	eff := calibrate.SharedLeadMS + max(0, maxTrim)
 	c.effectiveMS.Set(eff)
 	c.lipSyncWarn.Set(eff >= calibrate.LipSyncWarnMS)
@@ -369,11 +381,11 @@ func (a *app) startCalibration() {
 				if !tg.CanAutoApply {
 					mode = "Manual"
 				}
-				base := fmt.Sprintf("%+.1f ms", res.Baseline[tg.Key].RelativeMS)
+				base := formatMS(res.Baseline[tg.Key].RelativeMS)
 				trim := fmt.Sprintf("%+d ms", res.TrimsMS[tg.Key])
 				ver := "—"
 				if v, ok := res.Verified[tg.Key]; ok {
-					ver = fmt.Sprintf("%+.1f ms", v.RelativeMS)
+					ver = formatMS(v.RelativeMS)
 				}
 				rows = append(rows, calRow{name: tg.Name, mode: mode, baseline: base, trim: trim, verified: ver})
 			}
@@ -403,12 +415,22 @@ func (a *app) buildProfileFromResult(res *calibrate.Result) calibrate.Profile {
 	for pid, v := range res.ProfileVerifiedMS {
 		lastErr[pid] = v
 	}
+	channels := make(map[string]int, len(res.ProfileTrimsMS))
+	if a.h != nil {
+		channels[calibrate.DefaultPCID] = a.h.LocalChannel()
+		for _, p := range a.h.ActivePeers() {
+			if p.InstallID != "" {
+				channels[p.InstallID] = p.Channel
+			}
+		}
+	}
 	return calibrate.Profile{
 		PCOutputID:   pcID,
 		PCOutputName: pcName,
 		Mode:         "shared",
 		SampleRate:   calibrate.Rate,
 		TrimsMS:      res.ProfileTrimsMS,
+		Channels:     channels,
 		DeviceNames:  res.DeviceNames,
 		RouteIDs:     res.RouteIDs,
 		LastErrorMS:  lastErr,
@@ -445,7 +467,16 @@ func (a *app) saveCalibrationProfile() {
 	c.hasProfile.Set(true)
 	c.profileSaved.Set(true)
 	c.needsConfirm.Set(false)
-	c.setStatus("success", "Profil disimpan ke "+c.storePath)
+	c.setStatus("success", "Profil disimpan ke "+filepath.Base(c.storePath))
+}
+
+func (a *app) openCalibrationFolder() {
+	if a.cal == nil || a.cal.storePath == "" {
+		return
+	}
+	if err := mygo.Shell.OpenPath(filepath.Dir(a.cal.storePath)); err != nil {
+		a.cal.setStatus("error", "Gagal membuka folder profil.")
+	}
 }
 
 func (a *app) exportCalibrationResult() {
@@ -499,7 +530,7 @@ func (a *app) exportCalibrationResult() {
 		c.setStatus("error", "Gagal mengekspor hasil: "+err.Error())
 		return
 	}
-	c.setStatus("success", "Hasil kalibrasi diekspor ke "+target)
+	c.setStatus("success", "Hasil kalibrasi diekspor ke "+filepath.Base(target))
 }
 
 func (a *app) importCalibrationProfile() {
@@ -533,7 +564,7 @@ func (a *app) importCalibrationProfile() {
 	c.needsConfirm.Set(saved.NeedsConfirm)
 	c.hasResult.Set(false)
 	c.profileSaved.Set(true)
-	c.setStatus("success", "Profil diimpor dan disimpan ke "+c.storePath)
+	c.setStatus("success", "Profil diimpor dan disimpan ke "+filepath.Base(c.storePath))
 }
 
 func (a *app) restoreCalibration() {
@@ -647,7 +678,10 @@ func (a *app) calibrationCard() {
 
 			ui.Show(c.hasProfile, func() {
 				if c.storePath != "" {
-					ui.Text("Profil lokal: "+c.storePath).Style(s.FontSize(11), s.TextColor(colorTextCaption), s.Width(s.Fill))
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
+						ui.Text("Profil lokal: "+filepath.Base(c.storePath)).Style(s.FontSize(11), s.TextColor(colorTextCaption))
+						ui.Button("Buka folder").Style(secondaryBtnStyle(), s.Height(26), s.PaddingX(10)).OnClick(a.openCalibrationFolder)
+					})
 				}
 			})
 
@@ -662,13 +696,26 @@ func (a *app) calibrationCard() {
 
 			ui.Show(c.hasResult, func() {
 				dividerLine()
-				ui.Text(func() string { return c.manualNote.Get() }).Style(s.FontSize(12), s.TextColor(colorWarnText))
+				ui.Show(func() bool { return c.manualNote.Get() != "" }, func() {
+					ui.Text(func() string { return c.manualNote.Get() }).Style(s.FontSize(12), s.TextColor(colorWarnText))
+				})
 				ui.Dynamic(func() {
 					rows := *c.rows.Get()
+					if len(rows) == 0 {
+						return
+					}
+					ui.Row().Style(s.Width(s.Fill), s.PaddingBottom(4), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorDivider)).Children(func() {
+						ui.Text("PERANGKAT").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colorTextCaption), s.Grow(1), s.Shrink(1))
+						ui.Text("AWAL").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colorTextCaption), s.Width(86))
+						ui.Text("TRIM").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colorTextCaption), s.Width(76))
+						ui.Text("UJI").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colorTextCaption), s.Width(76))
+					})
 					for _, r := range rows {
-						ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center), s.PaddingY(4)).Children(func() {
+						ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.PaddingY(6), s.BorderWidth(0, 0, 1, 0), s.BorderColor(colorDivider)).Children(func() {
 							ui.Text(r.name+" · "+r.mode).Style(s.FontSize(12), s.TextColor(colorText), s.Grow(1), s.Shrink(1))
-							ui.Text(fmt.Sprintf("Awal %s  |  Trim %s  |  Uji %s", r.baseline, r.trim, r.verified)).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(colorAccent))
+							ui.Text(r.baseline).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(colorTextMuted), s.Width(86))
+							ui.Text(r.trim).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.FontFeatures("tnum"), s.TextColor(colorText), s.Width(76))
+							ui.Text(r.verified).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.FontFeatures("tnum"), s.TextColor(colorAccent), s.Width(76))
 						})
 					}
 				})

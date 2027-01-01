@@ -64,28 +64,28 @@ func (p preferences) allow(v string, now time.Time) bool {
 }
 
 type Controller struct {
-	prefs              preferences
-	file               string
-	label              *ui.Signal[string]
-	note, noteKind     *ui.Signal[string]
-	progress           *ui.Signal[float64]
-	auto               *ui.Signal[bool]
-	promptOpen         *ui.Signal[bool]
-	installOpen        *ui.Signal[bool]
-	modalVer           *ui.Signal[string]
-	modalSize          *ui.Signal[string]
-	modalNotes         *ui.Signal[string]
-	checking           bool
-	cancel             context.CancelFunc
-	current            offer
-	ready              string
-	active             func() bool
-	done               chan struct{}
+	prefs          preferences
+	file           string
+	label          *ui.Signal[string]
+	note, noteKind *ui.Signal[string]
+	progress       *ui.Signal[float64]
+	auto           *ui.Signal[bool]
+	promptOpen     *ui.Signal[bool]
+	installOpen    *ui.Signal[bool]
+	modalVer       *ui.Signal[string]
+	modalSize      *ui.Signal[string]
+	modalNotes     *ui.Signal[string]
+	checking       bool
+	cancel         context.CancelFunc
+	current        offer
+	ready          string
+	active         func() bool
+	done           chan struct{}
 }
 
 func New() *Controller {
 	return &Controller{
-		label:       ui.NewSignal("v" + Version + " | Cek update"),
+		label:       ui.NewSignal("Cek pembaruan"),
 		note:        ui.NewSignal(""),
 		noteKind:    ui.NewSignal("info"),
 		progress:    ui.NewSignal(-1.0),
@@ -407,7 +407,7 @@ func (u *Controller) Check() {
 
 func (u *Controller) reset() {
 	u.current = offer{}
-	u.label.Set("v" + Version + " | Cek update")
+	u.label.Set("Cek pembaruan")
 }
 
 func (u *Controller) check(manual bool) {

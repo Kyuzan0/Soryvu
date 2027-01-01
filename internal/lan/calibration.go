@@ -26,6 +26,7 @@ type CalCommand struct {
 	TrimMS    int    `json:"trimMs"`
 	ExpiresMS int64  `json:"expiresMs,omitempty"` // 0 = persistent until cleared
 	Clear     bool   `json:"clear,omitempty"`
+	Channel   *int   `json:"channel,omitempty"` // optional host-enforced channel (0..3)
 }
 
 // CalHello reports optional client identity and calibration capability over the
@@ -45,6 +46,7 @@ type PeerInfo struct {
 	Name         string
 	RouteID      string
 	CanCalibrate bool
+	Channel      int
 	CalTrimMS    int
 	CalActive    bool
 }
@@ -112,23 +114,31 @@ func (h *Host) CalibrationQueueLen() int {
 }
 
 // nextCapturePCM replaces dst with the next queued calibration block (or silence
-// while calibrating between turns). It returns the target mask and whether dst
-// was overridden by calibration mode.
+// while calibrating between turns), or a one-shot identification ping block
+// without changing calibration mode. It returns the target mask and whether dst
+// was overridden.
 func (h *Host) nextCapturePCM(dst []byte) (target string, active bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.cal == nil || !h.cal.active {
-		return "", false
+	if h.cal != nil && h.cal.active {
+		if len(h.cal.queue) == 0 {
+			clear(dst)
+			return CalTargetAll, true
+		}
+		blk := h.cal.queue[0]
+		h.cal.queue[0] = calBlock{}
+		h.cal.queue = h.cal.queue[1:]
+		copy(dst, blk.pcm)
+		return blk.target, true
 	}
-	if len(h.cal.queue) == 0 {
-		clear(dst)
-		return CalTargetAll, true
+	if len(h.pingQueue) > 0 {
+		blk := h.pingQueue[0]
+		h.pingQueue[0] = calBlock{}
+		h.pingQueue = h.pingQueue[1:]
+		copy(dst, blk.pcm)
+		return blk.target, true
 	}
-	blk := h.cal.queue[0]
-	h.cal.queue[0] = calBlock{}
-	h.cal.queue = h.cal.queue[1:]
-	copy(dst, blk.pcm)
-	return blk.target, true
+	return "", false
 }
 
 func (h *Host) pushWithTarget(pcm []byte, end time.Time, target string) Packet {
@@ -161,6 +171,7 @@ func (h *Host) ActivePeers() []PeerInfo {
 			Name:         p.Name,
 			RouteID:      p.RouteID,
 			CanCalibrate: p.CanCalibrate,
+			Channel:      p.Channel & 3,
 		}
 		if p.cal != nil && !p.cal.Clear {
 			if p.cal.ExpiresMS == 0 || time.Now().UnixMilli() < p.cal.ExpiresMS {
@@ -185,7 +196,8 @@ func (h *Host) SetPeerCalibration(code, session string, trimMS int, ttl time.Dur
 	defer h.mu.Unlock()
 	for _, p := range h.peers {
 		if p.allowed && p.Code == code {
-			p.cal = &CalCommand{Session: session, TrimMS: trimMS, ExpiresMS: exp}
+			ch := p.Channel & 3
+			p.cal = &CalCommand{Session: session, TrimMS: trimMS, ExpiresMS: exp, Channel: &ch}
 			return true
 		}
 	}
@@ -198,7 +210,8 @@ func (h *Host) ClearPeerCalibration(code string) {
 	defer h.mu.Unlock()
 	for _, p := range h.peers {
 		if p.Code == code {
-			p.cal = &CalCommand{Clear: true}
+			ch := p.Channel & 3
+			p.cal = &CalCommand{Clear: true, Channel: &ch}
 			return
 		}
 	}
@@ -210,7 +223,8 @@ func (h *Host) ClearAllCalibrations() {
 	defer h.mu.Unlock()
 	for _, p := range h.peers {
 		if p.cal != nil && !p.cal.Clear {
-			p.cal = &CalCommand{Clear: true}
+			ch := p.Channel & 3
+			p.cal = &CalCommand{Clear: true, Channel: &ch}
 		}
 	}
 }
@@ -281,9 +295,17 @@ func (r *Receiver) applyCalCommand(cmd *CalCommand) {
 	if cmd == nil {
 		return
 	}
+	if cmd.Channel != nil {
+		r.hostChannel.Store(int32(*cmd.Channel & 3))
+		r.hostChannelSet.Store(true)
+	}
 	if cmd.Clear {
 		r.autoActive.Store(false)
 		r.autoExpires.Store(0)
+		return
+	}
+	if cmd.Session == "" {
+		// Channel-only update; leave the receiver's manual/existing trim untouched.
 		return
 	}
 	if cmd.ExpiresMS > 0 && time.Now().UnixMilli() >= cmd.ExpiresMS {

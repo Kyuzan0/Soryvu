@@ -37,6 +37,7 @@ func (h *Host) stream(w http.ResponseWriter, r *http.Request, key string, epoch 
 		wake := h.wake
 		shared := h.shared
 		peerCode := peer.Code
+		peerChannel := peer.Channel & 3
 		var pkt Packet
 		if n := len(h.ring); n > 0 {
 			newest := h.ring[n-1]
@@ -68,6 +69,8 @@ func (h *Host) stream(w http.ResponseWriter, r *http.Request, key string, epoch 
 		}
 		if pkt.Target != "" && pkt.Target != CalTargetAll && pkt.Target != peerCode {
 			clear(wire[16:])
+		} else if peerChannel != ChannelStereo {
+			applyChannelPCM(wire[16:], pkt.PCM, peerChannel)
 		} else {
 			copy(wire[16:], pkt.PCM)
 		}

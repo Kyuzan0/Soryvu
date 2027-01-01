@@ -4,7 +4,7 @@
 
 ## Keputusan UI desktop
 
-Soryvu memakai MyGo Native dengan paket Go `ui` bergaya **WinUI 3 Fluent Dark** (aksen `#53D9B0`, `VibrancyMica`, `TitleBarHidden`, `StateKey: "main"`, **Sidebar** 4 halaman: *Pemutar*, *Host LAN*, *Speaker LAN*, *Pengaturan*, serta system tray dinamis). Tampilan memanggil layanan sesi melalui API Go. Pemrosesan audio dan jaringan berjalan terpisah dari pembaruan tampilan. Saat jendela diminimalkan, hentikan pembaruan visual yang tidak diperlukan dan uji bahwa audio tetap berjalan.
+Soryvu memakai MyGo Native dengan paket Go `ui` bergaya **WinUI 3 Fluent Dark** (aksen `#53D9B0`, `VibrancyMica`, `TitleBarHidden`, `StateKey: "main"`, **Sidebar** 5 halaman: *Pemutar*, *Host LAN*, *Speaker*, *Speaker LAN*, *Pengaturan*, serta system tray dinamis). Tampilan memanggil layanan sesi melalui API Go. Pemrosesan audio dan jaringan berjalan terpisah dari pembaruan tampilan. Saat jendela diminimalkan, ticker visual dilewati sementara audio tetap berjalan.
 
 Bandingkan RAM, CPU, waktu buka dan ukuran executable untuk build rilis saat diam, streaming dan diminimalkan. Catat perangkat serta versi build. Angka performa dari diskusi awal hanya perkiraan.
 
@@ -16,11 +16,12 @@ Host menjalankan jalur pemutaran lokal dengan jadwal yang sama. Satu proses Go p
 
 | Komponen | Tanggung jawab |
 | --- | --- |
-| `main.go`, `network.go`, `theme.go`, `tray.go` | Shell WinUI 3 MyGo Native, token tema, 4 halaman, dan system tray dinamis |
+| `main.go`, `network.go`, `speakers_ui.go`, `calibrate_ui.go`, `confirm.go`, `theme.go`, `tray.go` | Shell WinUI 3 MyGo Native, token tema, 5 halaman (termasuk tab *Speaker* L/R & *Kalibrasi Otomatis*), modal konfirmasi, dan system tray dinamis |
 | `mobile/` | Aplikasi receiver & Host WAV Android ARM64 (MyGo Native + `backgroundaudio`) |
 | `assets/` & `tools/assets/` | Ikon aplikasi, 34 ikon UI SVG, 4 ikon tray, banner, dan generator PNG |
 | `internal/audio` | Validasi WAV, visualisasi peak, WASAPI, dan satu salinan WinMM (`sync.Once` stop) |
-| `internal/lan` | Host HTTPS, sesi TLS 1.3, waktu/warmup jam, loopback, penerima Go, discovery UDP 4319, dan halaman browser |
+| `internal/calibrate` | Kalibrasi otomatis mikrofon tunggal (chirp FFT, jadwal berselang-seling, solver trim, profil & ekspor/impor JSON) |
+| `internal/lan` | Host HTTPS, sesi TLS 1.3, waktu/warmup jam, loopback, masking per-peer & routing kanal L/R (`channel.go`), penerima Go, discovery UDP 4319, dan halaman browser |
 | `internal/update` | Pemeriksa rilis GitHub (fallback redirect `releases/latest`), verifikasi Ed25519, `InfoBar`, dan modal in-app `ui.Dialog` |
 | `cmd/calibrate` | Pembuatan dan analisis pulsa stereo |
 | `tests/browser.py` | Uji penerima dengan dua konteks Edge |

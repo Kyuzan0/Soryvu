@@ -45,18 +45,34 @@ func (c *confirmModal) Dialogs() {
 			s.MaxWidth(420),
 		)
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(12)).Children(func() {
-			ui.Box().Style(
-				s.Width(38),
-				s.Height(38),
-				s.Radius(10),
-				s.Background(colorWarnBg),
-				s.BorderWidth(1),
-				s.BorderColor(colorWarnBorder),
-				s.Align(s.Center),
-				s.Justify(s.Center),
-				s.Shrink(0),
-			).Children(func() {
-				ui.Icon(iconWarning).Style(s.Width(18), s.Height(18), s.TextColor(colorWarnText))
+			ui.Show(c.danger, func() {
+				ui.Box().Style(
+					s.Width(38),
+					s.Height(38),
+					s.Radius(10),
+					s.Background(colorDangerBg),
+					s.BorderWidth(1),
+					s.BorderColor(colorDangerBorder),
+					s.Align(s.Center),
+					s.Justify(s.Center),
+					s.Shrink(0),
+				).Children(func() {
+					ui.Icon(iconWarning).Style(s.Width(18), s.Height(18), s.TextColor(colorDangerText))
+				})
+			}, func() {
+				ui.Box().Style(
+					s.Width(38),
+					s.Height(38),
+					s.Radius(10),
+					s.Background(colorWarnBg),
+					s.BorderWidth(1),
+					s.BorderColor(colorWarnBorder),
+					s.Align(s.Center),
+					s.Justify(s.Center),
+					s.Shrink(0),
+				).Children(func() {
+					ui.Icon(iconWarning).Style(s.Width(18), s.Height(18), s.TextColor(colorWarnText))
+				})
 			})
 			ui.Text(func() string { return c.title.Get() }).Style(s.FontSize(16), s.FontWeight(s.Semibold), s.TextColor(colorText), s.Grow(1), s.Shrink(1))
 		})

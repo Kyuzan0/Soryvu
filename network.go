@@ -17,28 +17,29 @@ import (
 const outputDisabledLabel = "Nonaktif"
 
 type network struct {
-	visible, liveOn, hosting, receiving, hasPending, copied *ui.Signal[bool]
-	peerCount                                               *ui.Signal[int]
-	outputVer                                               *ui.Signal[int]
-	monitor                                                 *lan.Receiver
-	extra                                                   *audio.Output
-	mirror                                                  *audio.Mirror
-	device                                                  *ui.Signal[string]
-	outputChoices                                           []string
-	ipChoices                                               []string
-	level                                                   *ui.Signal[float64]
-	h                                                       *lan.Host
-	r                                                       *lan.Receiver
-	end                                                     func()
-	done                                                    <-chan error
-	pending                                                 lan.Peer
-	addr, link, line, lineKind, request, remote, mode       *ui.Signal[string]
-	channel                                                 *ui.Signal[int]
-	delay, monitorDelay                                     *ui.Signal[float64]
-	monitorOn                                               *ui.Signal[bool]
-	cal                                                     *calUI
-	confirm                                                 *confirmModal
-	start                                                   time.Time
+	visible, liveOn, hosting, receiving, hasPending, copied               *ui.Signal[bool]
+	peerCount                                                             *ui.Signal[int]
+	outputVer                                                             *ui.Signal[int]
+	monitor                                                               *lan.Receiver
+	extra                                                                 *audio.Output
+	mirror                                                                *audio.Mirror
+	device                                                                *ui.Signal[string]
+	outputChoices                                                         []string
+	ipChoices                                                             []string
+	level                                                                 *ui.Signal[float64]
+	h                                                                     *lan.Host
+	r                                                                     *lan.Receiver
+	end                                                                   func()
+	done                                                                  <-chan error
+	pending                                                               lan.Peer
+	addr, link, line, lineKind, rxLine, rxLineKind, request, remote, mode *ui.Signal[string]
+	channel                                                               *ui.Signal[int]
+	delay, monitorDelay                                                   *ui.Signal[float64]
+	monitorOn                                                             *ui.Signal[bool]
+	cal                                                                   *calUI
+	speakers                                                              *speakersUI
+	confirm                                                               *confirmModal
+	start                                                                 time.Time
 }
 
 func availableIPs() []string {
@@ -81,6 +82,8 @@ func networkUI() *network {
 		link:          str("Host nonaktif"),
 		line:          str("Gunakan alamat lengkap dengan sidik jari TLS."),
 		lineKind:      str("info"),
+		rxLine:        str("Masukkan alamat host beserta sidik jari TLS untuk bergabung."),
+		rxLineKind:    str("info"),
 		request:       str("Belum ada permintaan"),
 		remote:        str(""),
 		mode:          str("AUDIO LOKAL"),
@@ -88,6 +91,7 @@ func networkUI() *network {
 		monitorDelay:  ui.NewSignal(0.0),
 		monitorOn:     ui.NewSignal(false),
 		cal:           newCalUI(),
+		speakers:      newSpeakersUI(),
 		confirm:       newConfirmModal(),
 	}
 }
@@ -95,6 +99,11 @@ func networkUI() *network {
 func (a *app) setLine(kind, msg string) {
 	a.lineKind.Set(kind)
 	a.line.Set(msg)
+}
+
+func (a *app) setRxLine(kind, msg string) {
+	a.rxLineKind.Set(kind)
+	a.rxLine.Set(msg)
 }
 
 func (a *app) endLive() {
@@ -251,20 +260,21 @@ func (a *app) tick() {
 		st := a.r.State()
 		switch {
 		case a.r.Ended():
-			a.setLine("error", a.r.Status())
+			a.setRxLine("error", a.r.Status())
 			a.r = nil
 			a.receiving.Set(false)
 			a.role.Set("local")
 			a.mode.Set("AUDIO LOKAL")
 		case st == lan.Reconnecting:
-			a.setLine("warning", a.r.Status())
+			a.setRxLine("warning", a.r.Status())
 		case st == lan.Receiving || st == lan.Idle:
-			a.setLine("success", a.r.Status())
+			a.setRxLine("success", a.r.Status())
 		default:
-			a.setLine("info", a.r.Status())
+			a.setRxLine("info", a.r.Status())
 		}
 	}
 	if a.h != nil {
+		a.syncSpeakers()
 		a.hosting.Set(true)
 		a.role.Set("host")
 		a.visible.Set(a.h.Visible())
@@ -469,8 +479,28 @@ func (a *app) hostPage() {
 		})
 	}, func() {
 		card(func() {
-			settingsRow("Permintaan pairing", "Belum ada permintaan speaker yang menunggu persetujuan.", func() {
+			settingsRow("Speaker terhubung", "Kelola posisi Kiri / Kanan dan uji nada pada tab Speaker.", func() {
 				ui.Badge(func() string { return fmt.Sprintf("%d aktif", a.peerCount.Get()) })
+				ui.Show(func() bool { return a.peerCount.Get() > 0 }, func() {
+					ui.Button("Atur L/R").Style(secondaryBtnStyle(), s.Height(30)).OnClick(func() { a.page.Set("speakers") })
+				})
+			})
+			ui.Dynamic(func() {
+				_ = a.speakers.ver.Get()
+				var names []string
+				for _, e := range a.speakers.entries {
+					if !e.isPC {
+						names = append(names, e.name)
+					}
+				}
+				if len(names) == 0 {
+					return
+				}
+				ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+					for _, n := range names {
+						ui.Badge(n)
+					}
+				})
 			})
 		})
 	})
@@ -500,12 +530,15 @@ func (a *app) hostPage() {
 			})
 		})
 		ui.Show(a.monitorOn, func() {
-			sliderRow("Koreksi PC", a.monitorDelay, -80, 350, func() string {
-				return fmt.Sprintf("%+d ms", int(a.monitorDelay.Get()))
-			})
-			settingsRow("Sesuaikan waktu speaker PC", "PC terlambat? Pilih nilai negatif. PC terlalu awal? Pilih nilai positif.", func() {
-				ui.Button("−40 ms").Style(secondaryBtnStyle()).OnClick(func() { a.monitorDelay.Set(-40) })
-				ui.Button("Reset 0 ms").Style(secondaryBtnStyle()).OnClick(func() { a.monitorDelay.Set(0) })
+			dividerLine()
+			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
+				ui.Text("Koreksi PC").Style(s.FontSize(13), s.TextColor(colorText), s.Shrink(0))
+				ui.Slider(a.monitorDelay, -80, 350).Style(s.Grow(1), s.Shrink(1))
+				ui.Text(func() string {
+					return fmt.Sprintf("%+d ms", int(a.monitorDelay.Get()))
+				}).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(colorAccent), s.FontFeatures("tnum"), s.MinWidth(58))
+				ui.Button("−40 ms").Style(secondaryBtnStyle(), s.Height(28), s.PaddingX(10)).OnClick(func() { a.monitorDelay.Set(-40) })
+				ui.Button("Reset").Style(secondaryBtnStyle(), s.Height(28), s.PaddingX(10)).OnClick(func() { a.monitorDelay.Set(0) })
 			})
 		})
 	})
@@ -513,8 +546,14 @@ func (a *app) hostPage() {
 }
 
 func (a *app) receiverPage() {
-	pageHeader(iconModeSpeaker, "Speaker LAN", "Jadikan komputer ini speaker penerima dari host Soryvu lain.", nil)
-	infoBar(a.lineKind, a.line)
+	pageHeader(iconModeLAN, "Speaker LAN", "Jadikan komputer ini speaker penerima dari host Soryvu lain.", nil)
+	ui.Show(a.hosting, func() {
+		kind := ui.NewSignal("warning")
+		msg := ui.NewSignal("Mode Host LAN sedang aktif — putuskan host terlebih dahulu untuk bergabung sebagai speaker.")
+		infoBar(kind, msg)
+	}, func() {
+		infoBar(a.rxLineKind, a.rxLine)
+	})
 
 	card(func() {
 		sectionLabel("SAMBUNG KE HOST")
@@ -586,6 +625,19 @@ func (a *app) settingsPage() {
 		})
 		dividerLine()
 		sliderRow("Volume salinan", a.level, 0, 1, func() string { return fmt.Sprintf("%.0f%%", a.level.Get()*100) })
+	})
+
+	card(func() {
+		sectionLabel("PROFIL KALIBRASI TERSIMPAN")
+		settingsRow("Cadangan & impor profil", "Kelola file profil kalibrasi dan kanal speaker meskipun mode Sinkron belum aktif.", func() {
+			ui.Button("Impor JSON").Style(secondaryBtnStyle()).OnClick(a.importCalibrationProfile)
+			ui.Show(func() bool { return a.cal.hasResult.Get() || a.cal.hasProfile.Get() }, func() {
+				ui.Button("Ekspor JSON").Style(secondaryBtnStyle()).OnClick(a.exportCalibrationResult)
+			})
+			if a.cal.storePath != "" {
+				ui.Button("Buka folder").Style(secondaryBtnStyle()).OnClick(a.openCalibrationFolder)
+			}
+		})
 	})
 
 	card(func() {

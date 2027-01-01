@@ -214,6 +214,42 @@ func (a *app) demo() {
 	a.accept(song, "Pulsa uji · 12 detik", e)
 }
 
+func (a *app) navItem(key string, icon *ui.SVG, label string, trailing func()) {
+	ui.DynamicOn(func() bool { return a.page.Get() == key }, func(active bool) {
+		bg := s.RGBA(0, 0, 0, 0)
+		fg := colorTextMuted
+		icFg := colorTextMuted
+		weight := s.Medium
+		if active {
+			bg = colorAccentTint
+			fg = colorText
+			icFg = colorAccent
+			weight = s.Semibold
+		}
+		ui.Row().Style(
+			s.Width(s.Fill),
+			s.Height(36),
+			s.PaddingX(8),
+			s.Gap(10),
+			s.Align(s.Center),
+			s.Radius(6),
+			s.Background(bg),
+			s.Hover(s.Background(colorSecBg)),
+		).OnClick(func() { a.page.Set(key) }).Children(func() {
+			barColor := s.RGBA(0, 0, 0, 0)
+			if active {
+				barColor = colorAccent
+			}
+			ui.Box().Style(s.Width(3), s.Height(16), s.Radius(2), s.Background(barColor), s.Shrink(0))
+			ui.Icon(icon).Style(s.Width(16), s.Height(16), s.TextColor(icFg), s.Shrink(0))
+			ui.Text(label).Style(s.FontSize(13), s.FontWeight(weight), s.TextColor(fg), s.Grow(1), s.Shrink(1))
+			if trailing != nil {
+				trailing()
+			}
+		})
+	})
+}
+
 func (a *app) modeBadge() {
 	ui.Row().Style(
 		s.Gap(6),
@@ -265,13 +301,28 @@ func (a *app) titleBar() {
 }
 
 func (a *app) playerPage() {
-	pageHeader(iconWave, "Pemutar", "Putar berkas WAV lokal atau kirim langsung ke seluruh speaker LAN.", nil)
-	infoBar(a.statusKind, a.status)
+	pageHeader(iconWave, "Pemutar", "Putar berkas WAV lokal atau kirim langsung ke seluruh speaker LAN.", func() {
+		ui.DynamicOn(func() int {
+			if !a.hosting.Get() {
+				return -1
+			}
+			return a.peerCount.Get()
+		}, func(n int) {
+			text := "Lokal saja"
+			if n >= 0 {
+				text = fmt.Sprintf("Siar ke %d speaker", n)
+			}
+			ui.Badge(text)
+		})
+	})
+	ui.Show(func() bool { return a.song != nil }, func() {
+		infoBar(a.statusKind, a.status)
+	})
 	card(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12)).Children(func() {
 			ui.Column().Style(s.Gap(2), s.Grow(1), s.Shrink(1)).Children(func() {
 				ui.Text(func() string { return a.title.Get() }).Style(s.FontSize(18), s.FontWeight(s.Semibold), s.TextColor(colorText))
-				ui.Text("PCM 16-bit · Stereo / Mono").Style(s.FontSize(12), s.TextColor(colorTextMuted))
+				ui.Text("PCM 16-bit · Mono / Stereo · Maks. 128 MiB").Style(s.FontSize(12), s.TextColor(colorTextMuted))
 			})
 			ui.Text(func() string { return a.clock.Get() }).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colorAccent), s.FontFeatures("tnum"))
 		})
@@ -283,7 +334,12 @@ func (a *app) playerPage() {
 			s.Background(colorCardSubtle),
 			s.BorderWidth(1),
 			s.BorderColor(colorDivider),
+			s.Align(s.Center),
+			s.Justify(s.Center),
 		).Draw(func(p *ui.Painter, b ui.Rect) {
+			if a.song == nil {
+				return
+			}
 			padX := float32(12)
 			padY := float32(12)
 			innerW := b.W - padX*2
@@ -293,16 +349,20 @@ func (a *app) playerPage() {
 			}
 			step := innerW / 96
 			for i := 0; i < 96; i++ {
-				h := float32(3)
-				if a.song != nil {
-					h += float32(math.Sqrt(float64(a.song.Peaks[i]))) * (innerH - 3)
-				}
+				h := float32(3) + float32(math.Sqrt(float64(a.song.Peaks[i])))*(innerH-3)
 				c := s.Hex("#3F5A66")
 				if float64(i) < a.progress.Peek()*96 {
 					c = colorAccent
 				}
 				p.Fill(ui.Rect{X: b.X + padX + float32(i)*step, Y: b.Y + padY + (innerH-h)/2, W: step * .62, H: h}, c, 2)
 			}
+		}).Children(func() {
+			ui.Show(func() bool { return a.song == nil }, func() {
+				ui.Column().Style(s.Align(s.Center), s.Gap(4)).Children(func() {
+					ui.Text("Belum ada berkas WAV dimuat").Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(colorTextMuted))
+					ui.Text("Klik Pilih WAV atau coba Audio uji untuk memeriksa keluaran suara.").Style(s.FontSize(12), s.TextColor(colorTextCaption))
+				})
+			})
 		})
 		ui.Watch(func() float64 { return a.progress.Get() }, func(_, _ float64) { wave.Repaint() })
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(10)).Children(func() {
@@ -373,31 +433,35 @@ func (a *app) view() {
 	ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(rootBg), s.TextColor(colorText)).Children(func() {
 		a.titleBar()
 		ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.Shrink(1)).Children(func() {
-			ui.Sidebar(a.page, func() {
-				ui.SidebarSection("Audio", a.navAudioOpen, func() {
-					ui.SidebarItem("player", iconWave, "Pemutar")
-					ui.SidebarItem("host", iconRadio, "Host LAN").Children(func() {
-						ui.Show(a.hosting, func() {
-							ui.Badge(func() string { return fmt.Sprintf("%d", a.peerCount.Get()) })
-						})
-					})
-					ui.SidebarItem("receiver", iconModeSpeaker, "Speaker LAN").Children(func() {
-						ui.Show(a.receiving, func() {
-							ui.Badge("ON")
-						})
-					})
-				})
-				ui.SidebarSection("Sistem", a.navSysOpen, func() {
-					ui.SidebarItem("settings", iconGear, "Pengaturan")
-				})
-			}).Style(
+			ui.Column().Style(
 				s.Width(208),
 				s.Height(s.Fill),
 				s.Background(sidebarBg),
 				s.BorderWidth(0, 1, 0, 0),
 				s.BorderColor(colorDivider),
 				s.Padding(10),
-			)
+				s.Gap(4),
+			).Children(func() {
+				ui.Text("Audio").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colorTextCaption), s.PaddingX(10), s.PaddingTop(4), s.PaddingBottom(2))
+				a.navItem("player", iconWave, "Pemutar", nil)
+				a.navItem("host", iconRadio, "Host LAN", func() {
+					ui.Show(a.hosting, func() {
+						ui.Badge("ON")
+					})
+				})
+				a.navItem("speakers", iconModeSpeaker, "Speaker", func() {
+					ui.Show(a.hosting, func() {
+						ui.Badge(func() string { return fmt.Sprintf("%d", a.peerCount.Get()) })
+					})
+				})
+				a.navItem("receiver", iconModeLAN, "Speaker LAN", func() {
+					ui.Show(a.receiving, func() {
+						ui.Badge("ON")
+					})
+				})
+				ui.Text("Sistem").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colorTextCaption), s.PaddingX(10), s.PaddingTop(10), s.PaddingBottom(2))
+				a.navItem("settings", iconGear, "Pengaturan", nil)
+			})
 			ui.ScrollView().Style(s.Grow(1), s.Shrink(1), s.Height(s.Fill)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(20)).Children(func() {
 					ui.Column().Style(s.Width(s.Fill), s.MaxWidth(780), s.Gap(12)).Children(func() {
@@ -405,6 +469,8 @@ func (a *app) view() {
 							switch p {
 							case "host":
 								a.hostPage()
+							case "speakers":
+								a.speakersPage()
 							case "receiver":
 								a.receiverPage()
 							case "settings":
@@ -455,6 +521,9 @@ func run(ready func(*mygo.Window)) {
 				case <-done:
 					return
 				case <-ticker.C:
+					if window.IsMinimized() {
+						continue
+					}
 					mygo.RunOnMain(func() {
 						a.tick()
 						a.syncTray()
