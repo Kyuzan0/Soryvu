@@ -40,6 +40,9 @@ type network struct {
 	cal                                                                   *calUI
 	speakers                                                              *speakersUI
 	confirm                                                               *confirmModal
+	searching                                                             *ui.Signal[bool]
+	searchResults                                                         *ui.Signal[*[]lan.Candidate]
+	searchID                                                              int
 	installID, deviceName                                                 string
 	reconnect                                                             *devices.FileReconnectStore
 	start                                                                 time.Time
@@ -100,6 +103,8 @@ func networkUI() *network {
 		cal:           newCalUI(),
 		speakers:      newSpeakersUI(),
 		confirm:       newConfirmModal(),
+		searching:     ui.NewSignal(false),
+		searchResults: ui.NewSignal(new([]lan.Candidate)),
 	}
 }
 
@@ -145,7 +150,51 @@ func (a *app) endLive() {
 	}
 }
 
+func (a *app) clearSearch() {
+	a.searchID++
+	if a.searching != nil {
+		a.searching.Set(false)
+	}
+	if a.searchResults != nil {
+		a.searchResults.Set(new([]lan.Candidate))
+	}
+}
+
+func (a *app) searchLAN() {
+	if a.searching.Peek() || a.h != nil || a.r != nil {
+		return
+	}
+	a.clearSearch()
+	id := a.searchID
+	a.searching.Set(true)
+	a.setRxLine("info", "Mencari host LAN (3 detik)…")
+	go func() {
+		hosts, err := lan.Nearby()
+		mygo.RunOnMain(func() {
+			a.finishSearchLAN(id, hosts, err)
+		})
+	}()
+}
+
+func (a *app) finishSearchLAN(id int, hosts []lan.Candidate, err error) {
+	if id != a.searchID || a.h != nil || a.r != nil {
+		return
+	}
+	a.searching.Set(false)
+	if err != nil {
+		a.setRxLine("warning", "Discovery gagal. Gunakan alamat manual.")
+		return
+	}
+	if len(hosts) == 0 {
+		a.setRxLine("warning", "Host tidak ditemukan. Tekan Tampilkan 60 dtk di host lalu cari lagi.")
+		return
+	}
+	a.searchResults.Set(&hosts)
+	a.setRxLine("success", fmt.Sprintf("%d host ditemukan. Cocokkan sidik jari sebelum bergabung.", len(hosts)))
+}
+
 func (a *app) disconnect() {
+	a.clearSearch()
 	a.endLive()
 	if a.h != nil {
 		if !a.start.IsZero() {
@@ -182,6 +231,7 @@ func (a *app) startHost() {
 		a.setLine("error", "Gagal membuka host. Periksa IP dan port 4318.")
 		return
 	}
+	a.clearSearch()
 	a.h = h
 	a.hosting.Set(true)
 	a.role.Set("host")
@@ -200,7 +250,7 @@ func (a *app) startHost() {
 
 func (a *app) connect() {
 	if a.h != nil || a.r != nil {
-		a.setLine("warning", "Putuskan koneksi lama terlebih dahulu.")
+		a.setRxLine("warning", "Putuskan koneksi lama terlebih dahulu.")
 		return
 	}
 	r, e := lan.JoinWithOptions(a.remote.Peek(), lan.JoinOptions{
@@ -208,9 +258,10 @@ func (a *app) connect() {
 		Store:    a.reconnect,
 	})
 	if e != nil {
-		a.setLine("error", e.Error())
+		a.setRxLine("error", e.Error())
 		return
 	}
+	a.clearSearch()
 	a.stop()
 	a.r = r
 	a.receiving.Set(true)
@@ -218,7 +269,7 @@ func (a *app) connect() {
 	r.Volume(int(a.volume.Peek() * 100))
 	r.Delay(int(a.delay.Peek()))
 	r.Channel(a.channel.Peek())
-	a.setLine("info", "Menghubungkan…")
+	a.setRxLine("info", "Menghubungkan…")
 	a.mode.Set("SPEAKER LAN")
 }
 
@@ -594,21 +645,34 @@ func (a *app) receiverPage() {
 		sectionLabel("SAMBUNG KE HOST")
 		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(8)).Children(func() {
 			ui.TextInput(a.remote).Label("IP host").Placeholder("IP#sidik-jari (mis. 192.168.1.10#a1b2c3...)").Style(inputStyle(), s.Grow(1), s.Shrink(1))
-			ui.Button("Cari host DNS").Style(secondaryBtnStyle()).Disabled(func() bool { return a.hosting.Get() || a.receiving.Get() }).OnClick(func() {
+			ui.Button(func() string {
+				if a.searching.Get() {
+					return "Mencari…"
+				}
+				return "Cari host LAN"
+			}).Style(secondaryBtnStyle()).Disabled(func() bool { return a.hosting.Get() || a.receiving.Get() || a.searching.Get() }).OnClick(a.searchLAN)
+			ui.Button("Cari host DNS").Style(secondaryBtnStyle()).Disabled(func() bool { return a.hosting.Get() || a.receiving.Get() || a.searching.Get() }).OnClick(func() {
+				a.clearSearch()
+				id := a.searchID
+				a.searching.Set(true)
 				old := a.remote.Peek()
-				a.setLine("info", "Mencari host LAN…")
+				a.setRxLine("info", "Mencari host DNS…")
 				go func() {
 					ip := lan.Discover()
 					mygo.RunOnMain(func() {
+						if id != a.searchID {
+							return
+						}
+						a.searching.Set(false)
 						if a.r != nil || a.h != nil || old != a.remote.Peek() {
 							return
 						}
 						if ip == "" {
-							a.setLine("warning", "Tidak ditemukan. Masukkan alamat lengkap beserta sidik jari.")
+							a.setRxLine("warning", "Tidak ditemukan. Masukkan alamat lengkap beserta sidik jari.")
 							return
 						}
 						a.remote.Set(ip + "#")
-						a.setLine("success", "Host ditemukan. Tambahkan sidik jari TLS dari layar host.")
+						a.setRxLine("success", "Host ditemukan. Tambahkan sidik jari TLS dari layar host.")
 					})
 				}()
 			})
@@ -624,6 +688,28 @@ func (a *app) receiverPage() {
 					)
 				})
 			})
+		})
+		ui.Dynamic(func() {
+			list := *a.searchResults.Get()
+			if len(list) == 0 {
+				return
+			}
+			dividerLine()
+			ui.Text("Cocokkan sidik jari TLS di layar host sebelum menekan Pilih.").Style(s.FontSize(12), s.TextColor(colorTextMuted))
+			for _, item := range list {
+				cand := item
+
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.PaddingX(10), s.PaddingY(8), s.Radius(6), s.Background(colorCardSubtle), s.BorderWidth(1), s.BorderColor(colorDivider)).Children(func() {
+					ui.Column().Style(s.Gap(1), s.Grow(1), s.Shrink(1)).Children(func() {
+						ui.Text(cand.IP).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(colorText))
+						ui.Text("Sidik jari: "+cand.Pin).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(colorTextMuted))
+					})
+					ui.Button("Pilih").Style(secondaryBtnStyle(), s.Height(28), s.PaddingX(12)).OnClick(func() {
+						a.remote.Set(cand.IP + "#" + cand.Pin)
+						a.setRxLine("info", "Alamat diisi. Klik Gabung lalu cocokkan kode di host.")
+					})
+				})
+			}
 		})
 	})
 

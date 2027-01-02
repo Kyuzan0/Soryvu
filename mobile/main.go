@@ -17,8 +17,10 @@ import (
 	"github.com/egoist/mygo/ui"
 	"soryvu/assets"
 	"soryvu/internal/audio"
+	"soryvu/internal/devices"
 	"soryvu/internal/lan"
 	"soryvu/internal/update"
+	"soryvu/mobile/playbackcapture"
 )
 
 var (
@@ -169,6 +171,13 @@ type mobile struct {
 	searchID                           int
 	host                               *lan.Host
 	hosting, hasPending                *ui.Signal[bool]
+	capturing, captureSupported        *ui.Signal[bool]
+	captureStatsText                   *ui.Signal[string]
+	activePeers                        *ui.Signal[*[]lan.PeerInfo]
+	captureGen                         int
+	captureStarting                    bool
+	captureSession                     string
+	capturePump                        *capturePump
 	pending                            lan.Peer
 	track                              *audio.Song
 	start                              time.Time
@@ -186,7 +195,7 @@ type mobile struct {
 	confirmAction                      func()
 	installID, deviceName              string
 	prefsPath                          string
-	reconnect                          *fileReconnectStore
+	reconnect                          *devices.FileReconnectStore
 	userPaused, interrupted, announced bool
 	published                          mygo.PlaybackState
 }
@@ -223,32 +232,36 @@ func newMobile() *mobile {
 	prefsPath, _ := mobilePrefsPath()
 	prefs := loadMobilePrefs(prefsPath)
 	return &mobile{
-		installID:       id,
-		deviceName:      name,
-		prefsPath:       prefsPath,
-		reconnect:       newFileReconnectStore(),
-		updates:         update.New(),
-		visible:         ui.NewSignal(false),
-		searching:       ui.NewSignal(false),
-		results:         ui.NewSignal(new([]lan.Candidate)),
-		hosting:         ui.NewSignal(false),
-		hasPending:      ui.NewSignal(false),
-		hostInfo:        ui.NewSignal(""),
-		channel:         ui.NewSignal(prefs.Channel),
-		address:         ui.NewSignal(""),
-		status:          ui.NewSignal("Di host, tekan Tampilkan 60 dtk. Lalu pilih Cari host."),
-		statusKind:      ui.NewSignal("info"),
-		connected:       ui.NewSignal(false),
-		paused:          ui.NewSignal(false),
-		copied:          ui.NewSignal(false),
-		volume:          ui.NewSignal(prefs.Volume),
-		trim:            ui.NewSignal(prefs.Trim),
-		autoTrimText:    ui.NewSignal(""),
-		hostChannelText: ui.NewSignal(""),
-		confirmOpen:     ui.NewSignal(false),
-		confirmTitle:    ui.NewSignal(""),
-		confirmBody:     ui.NewSignal(""),
-		confirmLabel:    ui.NewSignal("Ya"),
+		installID:        id,
+		deviceName:       name,
+		prefsPath:        prefsPath,
+		reconnect:        devices.NewFileReconnectStore(),
+		updates:          update.New(),
+		visible:          ui.NewSignal(false),
+		searching:        ui.NewSignal(false),
+		results:          ui.NewSignal(new([]lan.Candidate)),
+		hosting:          ui.NewSignal(false),
+		hasPending:       ui.NewSignal(false),
+		capturing:        ui.NewSignal(false),
+		captureSupported: ui.NewSignal(false),
+		captureStatsText: ui.NewSignal(""),
+		activePeers:      ui.NewSignal(new([]lan.PeerInfo)),
+		hostInfo:         ui.NewSignal(""),
+		channel:          ui.NewSignal(prefs.Channel),
+		address:          ui.NewSignal(""),
+		status:           ui.NewSignal("Di host, tekan Tampilkan 60 dtk. Lalu pilih Cari host."),
+		statusKind:       ui.NewSignal("info"),
+		connected:        ui.NewSignal(false),
+		paused:           ui.NewSignal(false),
+		copied:           ui.NewSignal(false),
+		volume:           ui.NewSignal(prefs.Volume),
+		trim:             ui.NewSignal(prefs.Trim),
+		autoTrimText:     ui.NewSignal(""),
+		hostChannelText:  ui.NewSignal(""),
+		confirmOpen:      ui.NewSignal(false),
+		confirmTitle:     ui.NewSignal(""),
+		confirmBody:      ui.NewSignal(""),
+		confirmLabel:     ui.NewSignal("Ya"),
 	}
 }
 
@@ -320,12 +333,14 @@ func (m *mobile) stop() {
 	m.clearSearch()
 	m.visible.Set(false)
 	if m.host != nil {
+		m.stopAppCapture()
 		m.stopTrack()
 		m.host.Close()
 		m.host = nil
 		m.hosting.Set(false)
 		m.hasPending.Set(false)
 		m.hostInfo.Set("")
+		m.activePeers.Set(new([]lan.PeerInfo))
 		m.pending = lan.Peer{}
 	}
 	if m.receiver != nil {
@@ -505,7 +520,7 @@ func (m *mobile) header() {
 			label, ic, bg, bd, fg := "Siaga", mIconSpeaker, mColorSecBg, mColorSecBorder, mColorTextMuted
 			switch role {
 			case "host":
-				label, ic, bg, bd, fg = "Host WAV", mIconRadio, mColorAccentTint, mColorAccentLine, mColorAccent
+				label, ic, bg, bd, fg = "Host LAN", mIconRadio, mColorAccentTint, mColorAccentLine, mColorAccent
 			case "reconnecting":
 				label, ic, bg, bd, fg = "Menyambung…", mIconLink, mColorWarnBg, mColorWarnBorder, mColorWarnText
 			case "receiver":
@@ -575,10 +590,10 @@ func (m *mobile) view() {
 			m.header()
 			m.statusBar()
 
-			// Session Card (adapts cleanly between Idle / Connected / Host WAV)
+			// Session Card (adapts cleanly between Idle / Connected / Host LAN)
 			mCard(func() {
 				ui.Show(m.hosting, func() {
-					mSectionLabel("HOST WAV AKTIF")
+					mSectionLabel("HOST LAN AKTIF")
 					ui.Box().Style(
 						s.Width(s.Fill),
 						s.Padding(12),
@@ -600,7 +615,7 @@ func (m *mobile) view() {
 					}, func() {
 						ui.Button("Tampilkan 60 dtk").Style(mSecondaryBtn()).OnClick(func() {
 							if e := m.host.Show(); e != nil {
-								m.status.Set("Discovery gagal. Gunakan alamat manual.")
+								m.setStatus("warning", "Discovery gagal. Gunakan alamat manual.")
 								return
 							}
 							m.visible.Set(true)
@@ -609,6 +624,27 @@ func (m *mobile) view() {
 					ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 						ui.Button("Izinkan").Style(mPrimaryBtn(), s.Grow(1), s.Shrink(1)).Disabled(func() bool { return !m.hasPending.Get() }).OnClick(func() { m.decide(true) })
 						ui.Button("Tolak").Style(mDangerBtn(), s.Grow(1), s.Shrink(1)).Disabled(func() bool { return !m.hasPending.Get() }).OnClick(func() { m.decide(false) })
+					})
+					ui.Show(m.captureSupported, func() {
+						mDivider()
+						ui.Show(m.capturing, func() {
+							ui.Button("Hentikan siaran audio HP").Style(mDangerBtn()).OnClick(func() {
+								m.askConfirm(
+									"Hentikan siaran audio HP?",
+									"Capture audio aplikasi akan dihentikan dan antrean dikosongkan.",
+									"Hentikan",
+									func() {
+										m.stopAppCapture()
+										m.setStatus("info", "Siaran audio HP dihentikan.")
+									},
+								)
+							})
+							ui.Show(func() bool { return m.captureStatsText.Get() != "" }, func() {
+								ui.Text(func() string { return m.captureStatsText.Get() }).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(mColorTextMuted))
+							})
+						}, func() {
+							ui.Button("Siarkan audio HP").Style(mPrimaryBtn()).OnClick(m.startAppCapture)
+						})
 					})
 					mDivider()
 					ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
@@ -621,12 +657,54 @@ func (m *mobile) view() {
 							}
 						})
 					})
+					ui.Dynamic(func() {
+						peers := *m.activePeers.Get()
+						if len(peers) == 0 {
+							return
+						}
+						mDivider()
+						mSectionLabel("SPEAKER TERHUBUNG")
+						for _, item := range peers {
+							peer := item
+							chSig := ui.NewSignal(peer.Channel)
+							ui.Column().Style(
+								s.Width(s.Fill),
+								s.Padding(10),
+								s.Gap(8),
+								s.Radius(8),
+								s.Background(mColorCardSubtle),
+								s.BorderWidth(1),
+								s.BorderColor(mColorDivider),
+							).Children(func() {
+								ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
+									ui.Column().Style(s.Gap(1), s.Grow(1), s.Shrink(1)).Children(func() {
+										ui.Text(peerDisplayName(peer)).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(mColorText))
+										ui.Text(peer.IP).Style(s.FontSize(11), s.TextColor(mColorTextMuted))
+									})
+									ui.Button("Lupakan").Style(mDangerBtn(), s.Height(30), s.PaddingX(10)).OnClick(func() {
+										m.askConfirm(
+											"Lupakan "+peerDisplayName(peer)+"?",
+											"Koneksi speaker akan diputus dan izin sambung ulang dicabut.",
+											"Lupakan",
+											func() { m.forgetHostPeer(peer.Code) },
+										)
+									})
+								})
+								ui.Segmented(chSig, lan.Channels[:]...).FillEqually().Label("Kanal " + peerDisplayName(peer))
+								ui.Watch(func() int { return chSig.Get() }, func(v, prev int) {
+									if shouldUpdatePeerChannel(peer.Channel,prev,v) {
+										m.setPeerChannel(peer.Code, v)
+									}
+								})
+							})
+						}
+					})
 					ui.Button("Tutup host").Style(mDangerBtn()).OnClick(func() {
 						m.askConfirm(
-							"Tutup host WAV?",
+							"Tutup host LAN?",
 							"Seluruh speaker yang terhubung ke host ini akan terputus.",
 							"Tutup host",
-							func() { m.stop(); m.status.Set("Host ditutup") },
+							func() { m.stop(); m.setStatus("info", "Host ditutup") },
 						)
 					})
 				}, func() {
@@ -669,7 +747,7 @@ func (m *mobile) view() {
 						ui.TextInput(m.address).Label("Alamat host").Placeholder("IP#sidik-jari").Style(mInputStyle())
 						ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
 							ui.Button("Gabung").Style(mSecondaryBtn(), s.Grow(1), s.Shrink(1)).OnClick(m.join)
-							ui.Button("Host WAV").Style(mSecondaryBtn(), s.Grow(1), s.Shrink(1)).OnClick(m.openHost)
+							ui.Button("Host LAN").Style(mSecondaryBtn(), s.Grow(1), s.Shrink(1)).OnClick(m.openHost)
 						})
 					}, func() {
 						mSectionLabel("KONTROL SPEAKER")
@@ -789,6 +867,10 @@ func main() {
 	done := make(chan struct{})
 	defer close(done)
 	mygo.App.WhenReady(func() {
+		go func() {
+			supported := playbackcapture.Supported()
+			mygo.RunOnMain(func() { m.captureSupported.Set(supported) })
+		}()
 		m.updates.Start(func() bool { return m.host != nil || m.receiver != nil })
 		mygo.NewWindow(mygo.WindowOptions{
 			Title:           "Soryvu",
