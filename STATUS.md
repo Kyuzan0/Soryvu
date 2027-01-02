@@ -1,8 +1,10 @@
 # Status — Soryvu
 
-2 Januari 2027 · Rilis publik `v0.7.0` (Windows x64 & Android ARM64)
+2 Januari 2027 · Rilis publik `v0.7.1` (Windows x64 & Android ARM64)
 
 ## Rencana
+
+- Selesai · v0.7.1 · Opsi C Android (4 tab *Siarkan / Speaker / Terima / Setelan*, 7 palet warna persisten, QR host via `github.com/skip2/go-qrcode`, tampilan stereo, mini player, jeda LAN) dan mode jeda siaran HP (`Cepat` 85 ms / `Stabil` 110 ms) di-merge ke `main` dan dirilis. Volume individual, tes nada jarak jauh, dan uji fisik HP tetap menjadi tindak lanjut.
 
 - Selesai · v0.7.0 · Android sebagai sumber audio LAN (`docs/planning/ANDROID-HOST.md`, backlog AH01–AH06) di-merge ke `main` dan dirilis (plugin `mobile/playbackcapture`, session manager `mobile/capture.go`, discovery desktop `lan.Nearby()`, konsolidasi `FileReconnectStore`, kontrol multispeaker Host Android, serta 14 perbaikan audit). Pengukuran fisik jangka panjang & kalibrasi otomatis Android Host tetap dicatat sebagai tindak lanjut.
 
@@ -61,6 +63,10 @@
 - Pengukuran fisik 2 perangkat nyata tetap memerlukan perangkat Android fisik & perekam stereo.
 
 ## Verifikasi
+
+- Opsi C · `npm run verify` (termasuk `go test ./...` dan `go vet ./...`), preview native `SORYVU_PREVIEW=1 go test ./mobile -count=1`, `git diff --check` dan `go tool mygo build -platform android/arm64 -o build/option-c/mobile ./mobile` lulus. APK/AAB debug. Tes tujuh palet, navigasi, trim dan jeda/lanjut lulus. ADB tidak mendeteksi perangkat untuk uji fisik.
+
+- Jeda HP · npm run verify dan build MyGo Android ARM64 debug serta Windows x64 lulus. TestMobilePresentationOnWire memeriksa target 85/110 ms dan regresi Windows 110/160 ms. Belum ada pemasangan atau uji akustik.
 
 - Audit host Android · npm run verify, go test -count=1 ./... dengan SORYVU_PREVIEW=1, build MyGo Windows amd64 dan APK debug ARM64 0.6.7 lulus. Manifest APK diperiksa dengan aapt. Tes ProjectKit sempat gagal karena lock Gradle, lulus setelah cache .mygo dikecualikan dari salinan fixture. Belum ada instalasi atau pengukuran fisik. Lanjutkan uji izin, layar terkunci, Stop dan selisih akustik dua penerima.
 

@@ -2,6 +2,12 @@
 
 [Produk](PRD.md)
 
+## Android · Opsi C
+
+Tab Siarkan, Speaker, Terima dan Setelan berbagi satu sesi. Pindah tab atau mengganti warna tidak menghentikan audio. Terima menjadi tab awal. Setelan menyimpan nama palet di `mobile-prefs.json` bersama volume, koreksi dan kanal. Tema bawaan Midnight Violet berlaku pula untuk preferensi lama atau nama yang tidak dikenal.
+
+Kode QR dibuat lokal dari tautan host yang sama dengan tombol salin. Persetujuan koneksi tetap melalui host. Jeda siaran HP menghentikan pengiriman LAN dan membuang blok audio selama jeda. Izin proyeksi sistem tetap aktif sampai siaran dihentikan. Saat dilanjutkan, antrean baru memakai mode waktu yang sama. Animasi gelombang menunjukkan aktivitas sesi, bukan pengukuran amplitudo.
+
 ## Keputusan UI desktop
 
 Soryvu memakai MyGo Native dengan paket Go `ui` bergaya **WinUI 3 Fluent Dark** (aksen `#53D9B0`, `VibrancyMica`, `TitleBarHidden`, `StateKey: "main"`, **Sidebar** 5 halaman: *Host LAN*, *Speaker*, *Speaker LAN*, *Pemutar*, *Pengaturan*, serta system tray dinamis). Tampilan memanggil layanan sesi melalui API Go. Pemrosesan audio dan jaringan berjalan terpisah dari pembaruan tampilan. Saat jendela diminimalkan, ticker visual dilewati sementara audio tetap berjalan.
@@ -17,7 +23,7 @@ Host menjalankan jalur pemutaran lokal dengan jadwal yang sama. Satu proses Go p
 | Komponen | Tanggung jawab |
 | --- | --- |
 | `main.go`, `network.go`, `speakers_ui.go`, `calibrate_ui.go`, `confirm.go`, `theme.go`, `tray.go` | Shell WinUI 3 MyGo Native, token tema, 5 halaman (termasuk tab *Speaker* L/R & *Kalibrasi Otomatis*), modal konfirmasi, dan system tray dinamis |
-| `mobile/` | Aplikasi receiver & Host WAV Android ARM64 (MyGo Native + `backgroundaudio`) |
+| `mobile/` | Penerima, Host WAV dan siaran audio HP Android ARM64 (MyGo Native, `backgroundaudio`, `playbackcapture`) |
 | `assets/` & `tools/assets/` | Ikon aplikasi, 34 ikon UI SVG, 4 ikon tray, banner, dan generator PNG |
 | `internal/audio` | Validasi WAV, visualisasi peak, WASAPI, dan satu salinan WinMM (`sync.Once` stop) |
 | `internal/calibrate` | Kalibrasi otomatis mikrofon tunggal (chirp FFT, jadwal berselang-seling, solver trim, profil & ekspor/impor JSON) |

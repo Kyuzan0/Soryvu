@@ -158,7 +158,7 @@ async function stream(id,key){
     last=arrival;prior=stamp;seq=num
     const target=outputAt(stamp-delta+Number(el('trim').value))
     queue({bytes:new DataView(bytes.buffer,i+16,1920),Channels:2,Rate:48000,target})
-    if(num%25===0)msg((shared?'Sinkron PC + HP':'Siaran cepat')+' · Antrean '+Math.round(Math.max(0,next-ctx.currentTime)*1000)+' ms')
+    if(num%25===0)msg((shared?'Siaran terjadwal':'Siaran cepat')+' · Antrean '+Math.round(Math.max(0,next-ctx.currentTime)*1000)+' ms')
    }
    tail=bytes.slice(i)
   }

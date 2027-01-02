@@ -7,6 +7,7 @@ import (
 )
 
 type mobilePrefs struct {
+	Palette string  `json:"palette,omitempty"`
 	Volume  float64 `json:"volume"`
 	Trim    float64 `json:"trim"`
 	Channel int     `json:"channel"`
@@ -37,6 +38,7 @@ func loadMobilePrefs(path string) mobilePrefs {
 	if json.Unmarshal(data, &raw) != nil {
 		return p
 	}
+	p.Palette = palettes[paletteIndex(raw.Palette)].name
 	if raw.Volume >= 0 && raw.Volume <= 1 {
 		p.Volume = raw.Volume
 	}

@@ -72,6 +72,7 @@ type Host struct {
 	seq            int
 	wake           chan struct{}
 	shared         bool
+	fastMobile     bool
 	localChannel   int
 	cal            *calState
 	pingQueue      []calBlock
@@ -155,6 +156,7 @@ func (h *Host) reset(mode string) {
 	h.ring = nil
 	h.seq = 0
 	h.shared = false
+	h.fastMobile = false
 	h.cal = nil
 	h.pingQueue = nil
 	h.lastSignal = time.Time{}
@@ -162,6 +164,18 @@ func (h *Host) reset(mode string) {
 }
 func (h *Host) Idle() { h.mu.Lock(); defer h.mu.Unlock(); h.reset("idle") }
 func (h *Host) Live() { h.beginLive(false) }
+
+// LiveMobile schedules a final presentation time for phone capture. Budget
+// 10 ms capture + 40 ms decoder lookahead + 25 ms prefetch + 10 ms LAN.
+func (h *Host) LiveMobile() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.reset("live")
+	h.fastMobile = true
+}
+
+const mobileLead = 85 * time.Millisecond
+
 func (h *Host) beginLive(shared bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -194,6 +208,8 @@ func (h *Host) pushPCM(pcm []byte, end time.Time, target string) Packet {
 	lead := DirectLead
 	if h.shared {
 		lead = SharedLead
+	} else if h.fastMobile {
+		lead = mobileLead
 	}
 	at := end.Add(lead - LiveBlock).UnixMilli()
 	if n := len(h.ring); n > 0 {

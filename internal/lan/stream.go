@@ -35,7 +35,9 @@ func (h *Host) stream(w http.ResponseWriter, r *http.Request, key string, epoch 
 			return
 		}
 		wake := h.wake
-		shared := h.shared
+		// Existing receivers treat bit 0 as a final timestamp. Phone capture
+		// uses that same schedule without enabling the PC cable monitor.
+		finalTimestamp := h.shared || h.fastMobile
 		peerCode := peer.Code
 		peerChannel := peer.Channel & 3
 		var pkt Packet
@@ -64,7 +66,7 @@ func (h *Host) stream(w http.ResponseWriter, r *http.Request, key string, epoch 
 		}
 		binary.LittleEndian.PutUint32(wire[:], uint32(pkt.Seq))
 		binary.LittleEndian.PutUint64(wire[4:], uint64(pkt.At))
-		if shared {
+		if finalTimestamp {
 			wire[12] = 1
 		}
 		if pkt.Target != "" && pkt.Target != CalTargetAll && pkt.Target != peerCode {

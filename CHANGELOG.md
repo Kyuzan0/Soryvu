@@ -8,6 +8,16 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.7.1] - 2027-01-02
+
+### Added
+
+- Navigasi mobile Siarkan, Speaker, Terima dan Setelan, tampilan stereo dan tujuh palet warna tersimpan.
+
+### Changed
+
+- Siaran audio HP memakai target pemutaran 85 ms dalam mode Cepat. Pilih Stabil sebelum memulai siaran untuk memakai jadwal lama 110 ms.
+
 ## [0.7.0] - 2027-01-02
 
 ### Added

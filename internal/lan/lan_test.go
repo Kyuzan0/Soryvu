@@ -3,7 +3,9 @@ package lan
 import (
 	"bytes"
 	"context"
+	"encoding/binary"
 	"encoding/json"
+	"fmt"
 
 	"net/http"
 	"net/http/httptest"
@@ -144,6 +146,41 @@ func TestReceive(t *testing.T) {
 	wait(func() bool { return r.rendered.Load() > muted+4800 })
 	cancel()
 	wait(r.Ended)
+}
+
+func TestMobilePresentationOnWire(t *testing.T) {
+	h := New()
+	h.peers["test"] = &Peer{allowed: true, seen: time.Now()}
+	for _, tc := range []struct {
+		name  string
+		begin func()
+		want  int64
+	}{
+		{"fast", h.LiveMobile, 85},
+		{"stable", h.Live, 110},
+		{"fastAgain", h.LiveMobile, 85},
+		{"cable", func() { h.beginLive(true) }, 160},
+		{"desktop", h.Live, 110},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.begin()
+			start := time.Now().Add(time.Second)
+			p := h.Push(make([]byte, LiveBytes), start.Add(LiveBlock))
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel() // stream sends the queued record, then exits instead of waiting
+			req := httptest.NewRequest("POST", fmt.Sprintf("/stream?epoch=%d", p.Epoch), nil).WithContext(ctx)
+			w := httptest.NewRecorder()
+			h.stream(w, req, "test", p.Epoch)
+			b := w.Body.Bytes()
+			if len(b) != recordSize {
+				t.Fatalf("record length %d", len(b))
+			}
+			at := livePacketTarget(int64(binary.LittleEndian.Uint64(b[4:])), b[12] == 0)
+			if got := at - start.UnixMilli(); got != tc.want {
+				t.Fatalf("target %d ms, want %d", got, tc.want)
+			}
+		})
+	}
 }
 
 func TestLiveLatency(t *testing.T) {
