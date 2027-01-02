@@ -73,12 +73,51 @@ func (m *mobile) startAppCapture() {
 				m.setStatus("warning", "Siaran tidak dapat dimulai: "+err.Error())
 				return
 			}
-			m.host.Live()
-			m.capturePump = newCapturePump(sid, m.host)
+			m.liveElapsed = 0
+			m.elapsed.Set("00:00")
+			m.resumeLive()
 			m.capturing.Set(true)
 			m.setStatus("info", "Menunggu sinyal audio dari aplikasi yang mengizinkan capture…")
 		})
 	}()
+}
+
+func (m *mobile) resumeLive() {
+	if m.captureTiming.Peek() == 0 {
+		m.host.LiveMobile()
+	} else {
+		m.host.Live()
+	}
+	m.capturePump = newCapturePump(m.captureSession, m.host)
+	m.liveSince = time.Now()
+	m.livePaused.Set(false)
+}
+
+func (m *mobile) liveAction() string {
+	if m.livePaused.Get() {
+		return "Lanjut"
+	}
+	return "Jeda"
+}
+
+// Pause LAN output while retaining the system projection permission.
+// Detaching the pump discards incoming audio and partial blocks until resume.
+func (m *mobile) toggleLive() {
+	if m.host == nil || !m.capturing.Peek() {
+		return
+	}
+	if m.livePaused.Peek() {
+		m.resumeLive()
+		m.setStatus("info", "Menunggu sinyal audio…")
+		return
+	}
+	m.liveElapsed += time.Since(m.liveSince)
+	m.capturePump.Stop()
+	m.capturePump = nil
+	m.host.Idle()
+	m.captureStatsText.Set("")
+	m.livePaused.Set(true)
+	m.setStatus("info", "Siaran dijeda. Izin rekam sistem masih aktif.")
 }
 
 // MyGo delivers native events on the main thread. Never request playback
@@ -218,6 +257,7 @@ func (m *mobile) pickTrack() {
 	}
 	m.stopTrack()
 	m.track = song
+	m.trackOpen.Set(true)
 	song.Player.SetVolume(m.volume.Peek())
 	m.resumeTrack()
 }
@@ -229,6 +269,7 @@ func (m *mobile) resumeTrack() {
 	song := m.track
 	at := time.Now().Add(lan.Lead)
 	m.start = at
+	m.playing.Set(true)
 	m.host.File(song.PCM, int(song.Rate), int(song.Channels), at, song.Player.Position())
 	m.setStatus("info", "Menyiapkan WAV")
 	time.AfterFunc(time.Until(at), func() {
@@ -249,6 +290,7 @@ func (m *mobile) pauseTrack() {
 		return
 	}
 	m.start = time.Time{}
+	m.playing.Set(false)
 	m.track.Player.Pause()
 	m.host.Idle()
 	m.setStatus("info", "WAV dijeda")
@@ -264,6 +306,7 @@ func (m *mobile) stopTrack() {
 	m.pauseTrack()
 	m.track.Player.Close()
 	m.track = nil
+	m.trackOpen.Set(false)
 	if m.announced {
 		mygo.NowPlaying.Clear()
 		m.announced = false

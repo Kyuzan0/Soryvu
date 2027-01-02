@@ -63,11 +63,8 @@ var (
 	mIconCheck   = assets.Icon("check")
 	mIconWarning = assets.Icon("warning")
 	mIconCross   = assets.Icon("cross")
-	mIconSpeaker = assets.Icon("speaker")
-	mIconRadio   = assets.Icon("radio")
 	mIconLatency = assets.Icon("latency")
 	mIconStereo  = assets.Icon("stereo")
-	mIconLink    = assets.Icon("link")
 )
 
 func mobileTheme() *ui.Theme {
@@ -86,8 +83,8 @@ func mobileTheme() *ui.Theme {
 func mPrimaryBtn() s.Attr {
 	return s.Of(
 		s.Width(s.Fill),
-		s.Height(46),
-		s.Radius(8),
+		s.Height(50),
+		s.Radius(14),
 		s.Background(mColorAccent),
 		s.TextColor(mColorAccentText),
 		s.FontWeight(s.Semibold),
@@ -100,8 +97,8 @@ func mPrimaryBtn() s.Attr {
 func mSecondaryBtn() s.Attr {
 	return s.Of(
 		s.Width(s.Fill),
-		s.Height(44),
-		s.Radius(8),
+		s.Height(48),
+		s.Radius(14),
 		s.Background(mColorSecBg),
 		s.TextColor(mColorText),
 		s.BorderWidth(1),
@@ -116,8 +113,8 @@ func mSecondaryBtn() s.Attr {
 func mDangerBtn() s.Attr {
 	return s.Of(
 		s.Width(s.Fill),
-		s.Height(44),
-		s.Radius(8),
+		s.Height(48),
+		s.Radius(14),
 		s.Background(mColorDangerBg),
 		s.TextColor(mColorDangerText),
 		s.BorderWidth(1),
@@ -132,9 +129,9 @@ func mDangerBtn() s.Attr {
 func mInputStyle() s.Attr {
 	return s.Of(
 		s.Width(s.Fill),
-		s.Height(44),
+		s.Height(48),
 		s.PaddingX(12),
-		s.Radius(8),
+		s.Radius(14),
 		s.Background(mColorInputBg),
 		s.TextColor(mColorText),
 		s.BorderWidth(1),
@@ -152,7 +149,7 @@ func mCard(fn func()) ui.Element {
 		s.Background(mColorCard),
 		s.BorderWidth(1),
 		s.BorderColor(mColorCardBorder),
-		s.Radius(12),
+		s.Radius(20),
 	).Children(fn)
 }
 
@@ -165,6 +162,13 @@ func mDivider() {
 }
 
 type mobile struct {
+	tab, palette, phase             *ui.Signal[int]
+	trackOpen, playing, details, qr *ui.Signal[bool]
+	elapsed                         *ui.Signal[string]
+	liveSince                       time.Time
+	liveElapsed                     time.Duration
+	livePaused, picker              *ui.Signal[bool]
+
 	updates                            *update.Controller
 	visible, searching                 *ui.Signal[bool]
 	results                            *ui.Signal[*[]lan.Candidate]
@@ -173,6 +177,7 @@ type mobile struct {
 	hosting, hasPending                *ui.Signal[bool]
 	capturing, captureSupported        *ui.Signal[bool]
 	captureStatsText                   *ui.Signal[string]
+	captureTiming                      *ui.Signal[int]
 	activePeers                        *ui.Signal[*[]lan.PeerInfo]
 	captureGen                         int
 	captureStarting                    bool
@@ -233,6 +238,16 @@ func newMobile() *mobile {
 	prefs := loadMobilePrefs(prefsPath)
 	return &mobile{
 		installID:        id,
+		tab:              ui.NewSignal(tabReceive),
+		palette:          ui.NewSignal(paletteIndex(prefs.Palette)),
+		phase:            ui.NewSignal(0),
+		trackOpen:        ui.NewSignal(false),
+		playing:          ui.NewSignal(false),
+		details:          ui.NewSignal(false),
+		qr:               ui.NewSignal(false),
+		elapsed:          ui.NewSignal("00:00"),
+		livePaused:       ui.NewSignal(false),
+		picker:           ui.NewSignal(false),
 		deviceName:       name,
 		prefsPath:        prefsPath,
 		reconnect:        devices.NewFileReconnectStore(),
@@ -245,6 +260,7 @@ func newMobile() *mobile {
 		capturing:        ui.NewSignal(false),
 		captureSupported: ui.NewSignal(false),
 		captureStatsText: ui.NewSignal(""),
+		captureTiming:    ui.NewSignal(0),
 		activePeers:      ui.NewSignal(new([]lan.PeerInfo)),
 		hostInfo:         ui.NewSignal(""),
 		channel:          ui.NewSignal(prefs.Channel),
@@ -278,7 +294,7 @@ func (m *mobile) confirmDialog() {
 		panel.Style(
 			s.Padding(20),
 			s.Gap(12),
-			s.Radius(12),
+			s.Radius(20),
 			s.Background(mColorCard),
 			s.BorderWidth(1),
 			s.BorderColor(mColorCardBorder),
@@ -309,7 +325,7 @@ func (m *mobile) setStatus(kind, msg string) {
 }
 
 func (m *mobile) join() {
-	if m.receiver != nil {
+	if m.host != nil || m.receiver != nil {
 		return
 	}
 	r, err := lan.JoinWithOptions(m.address.Peek(), lan.JoinOptions{
@@ -331,6 +347,8 @@ func (m *mobile) join() {
 
 func (m *mobile) stop() {
 	m.clearSearch()
+	m.details.Set(false)
+	m.qr.Set(false)
 	m.visible.Set(false)
 	if m.host != nil {
 		m.stopAppCapture()
@@ -419,6 +437,7 @@ func (m *mobile) event(e backgroundaudio.Event) {
 }
 
 func (m *mobile) refresh() {
+	m.tickVisuals()
 	if m.host != nil {
 		m.hostTick()
 		return
@@ -471,19 +490,6 @@ func mediaState(st lan.State, pause bool) mygo.PlaybackState {
 	return mygo.PlaybackPlaying
 }
 
-func (m *mobile) roleKey() string {
-	if m.hosting.Get() {
-		return "host"
-	}
-	if m.connected.Get() {
-		if m.statusKind.Get() == "warning" {
-			return "reconnecting"
-		}
-		return "receiver"
-	}
-	return "idle"
-}
-
 func (m *mobile) copyHostURL() {
 	if m.host == nil {
 		return
@@ -493,53 +499,6 @@ func (m *mobile) copyHostURL() {
 	m.setStatus("success", "Tautan host disalin.")
 	time.AfterFunc(2*time.Second, func() {
 		mygo.RunOnMain(func() { m.copied.Set(false) })
-	})
-}
-
-func (m *mobile) header() {
-	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(12)).Children(func() {
-		ui.Row().Style(s.Align(s.Center), s.Gap(10)).Children(func() {
-			ui.Box().Style(
-				s.Width(40),
-				s.Height(40),
-				s.Radius(10),
-				s.Background(mColorAccentTint),
-				s.BorderWidth(1),
-				s.BorderColor(mColorAccentLine),
-				s.Align(s.Center),
-				s.Justify(s.Center),
-			).Children(func() {
-				ui.Icon(mIconWave).Style(s.Width(20), s.Height(20), s.TextColor(mColorAccent))
-			})
-			ui.Column().Style(s.Gap(1)).Children(func() {
-				ui.Text("Soryvu").Style(s.FontSize(22), s.FontWeight(s.Bold), s.TextColor(mColorText))
-				ui.Text("Speaker LAN").Style(s.FontSize(12), s.TextColor(mColorTextMuted))
-			})
-		})
-		ui.DynamicOn(m.roleKey, func(role string) {
-			label, ic, bg, bd, fg := "Siaga", mIconSpeaker, mColorSecBg, mColorSecBorder, mColorTextMuted
-			switch role {
-			case "host":
-				label, ic, bg, bd, fg = "Host LAN", mIconRadio, mColorAccentTint, mColorAccentLine, mColorAccent
-			case "reconnecting":
-				label, ic, bg, bd, fg = "Menyambung…", mIconLink, mColorWarnBg, mColorWarnBorder, mColorWarnText
-			case "receiver":
-				label, ic, bg, bd, fg = "Terhubung", mIconCheck, mColorAccentTint, mColorAccentLine, mColorAccent
-			}
-			ui.Row().Style(
-				s.Gap(6),
-				s.Align(s.Center),
-				s.PaddingX(10),
-				s.PaddingY(5),
-				s.Radius(14),
-				s.Background(bg),
-				s.BorderWidth(1),
-				s.BorderColor(bd),
-			).Children(func() {
-				ui.Icon(ic).Style(s.Width(13), s.Height(13), s.TextColor(fg))
-				ui.Text(label).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(fg))
-			})
-		})
 	})
 }
 
@@ -571,264 +530,285 @@ func (m *mobile) statusBar() {
 	})
 }
 
-func (m *mobile) view() {
-	ctx := ui.Current()
-	ctx.SetTheme(mobileTheme())
-	safe := ctx.SafeArea().Get()
-	padTop := max(float32(20), safe.Top+12)
-	padBottom := max(float32(28), safe.Bottom+16)
-	padLeft := max(float32(18), safe.Left+14)
-	padRight := max(float32(18), safe.Right+14)
-
-	ui.ScrollView().Style(s.Width(s.Fill), s.Height(s.Fill), s.Background(mColorBg)).Children(func() {
-		ui.Column().Style(
+func (m *mobile) connection() {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+		ui.Button("Kode QR").Style(mSecondaryBtn(), s.Width(0), s.Grow(1)).OnClick(func() { m.qr.Set(!m.qr.Peek()) })
+		ui.Button(func() string {
+			if m.copied.Get() {
+				return "Disalin"
+			}
+			return "Salin tautan"
+		}).Style(mSecondaryBtn(), s.Width(0), s.Grow(1)).OnClick(m.copyHostURL)
+	})
+	ui.Show(m.qr, m.hostQR)
+	ui.Button("Detail koneksi").Style(mSecondaryBtn()).OnClick(func() { m.details.Set(!m.details.Peek()) })
+	ui.Show(m.details, func() {
+		ui.Box().Style(
 			s.Width(s.Fill),
-			s.Padding(padTop, padRight, padBottom, padLeft),
-			s.Gap(14),
-			s.TextColor(mColorText),
+			s.Padding(12),
+			s.Radius(14),
+			s.Background(mColorCardSubtle),
+			s.BorderWidth(1),
+			s.BorderColor(mColorDivider),
 		).Children(func() {
-			m.header()
-			m.statusBar()
+			ui.Text(func() string { return m.hostInfo.Get() }).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(mColorAccent))
+		})
+	})
+	ui.Show(m.visible, func() {
+		ui.Button("Sembunyikan").Style(mSecondaryBtn()).OnClick(func() { m.host.Hide(); m.visible.Set(false) })
+	}, func() {
+		ui.Button("Tampilkan 60 dtk").Style(mSecondaryBtn()).OnClick(func() {
+			if e := m.host.Show(); e != nil {
+				m.setStatus("warning", "Discovery gagal. Gunakan alamat manual.")
+				return
+			}
+			m.visible.Set(true)
+		})
+	})
+	ui.Button("Tutup host").Style(mDangerBtn()).OnClick(func() {
+		m.askConfirm(
+			"Tutup host LAN?",
+			"Seluruh speaker yang terhubung ke host ini akan terputus.",
+			"Tutup host",
+			func() { m.stop(); m.setStatus("info", "Host ditutup") },
+		)
+	})
 
-			// Session Card (adapts cleanly between Idle / Connected / Host LAN)
-			mCard(func() {
-				ui.Show(m.hosting, func() {
-					mSectionLabel("HOST LAN AKTIF")
-					ui.Box().Style(
-						s.Width(s.Fill),
-						s.Padding(12),
-						s.Radius(8),
-						s.Background(mColorCardSubtle),
-						s.BorderWidth(1),
-						s.BorderColor(mColorDivider),
-					).Children(func() {
-						ui.Text(func() string { return m.hostInfo.Get() }).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(mColorAccent))
-					})
-					ui.Button(func() string {
-						if m.copied.Get() {
-							return "Disalin"
-						}
-						return "Salin tautan host"
-					}).Style(mSecondaryBtn()).OnClick(m.copyHostURL)
-					ui.Show(m.visible, func() {
-						ui.Button("Sembunyikan").Style(mSecondaryBtn()).OnClick(func() { m.host.Hide(); m.visible.Set(false) })
-					}, func() {
-						ui.Button("Tampilkan 60 dtk").Style(mSecondaryBtn()).OnClick(func() {
-							if e := m.host.Show(); e != nil {
-								m.setStatus("warning", "Discovery gagal. Gunakan alamat manual.")
-								return
-							}
-							m.visible.Set(true)
-						})
-					})
-					ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-						ui.Button("Izinkan").Style(mPrimaryBtn(), s.Grow(1), s.Shrink(1)).Disabled(func() bool { return !m.hasPending.Get() }).OnClick(func() { m.decide(true) })
-						ui.Button("Tolak").Style(mDangerBtn(), s.Grow(1), s.Shrink(1)).Disabled(func() bool { return !m.hasPending.Get() }).OnClick(func() { m.decide(false) })
-					})
-					ui.Show(m.captureSupported, func() {
-						mDivider()
-						ui.Show(m.capturing, func() {
-							ui.Button("Hentikan siaran audio HP").Style(mDangerBtn()).OnClick(func() {
-								m.askConfirm(
-									"Hentikan siaran audio HP?",
-									"Capture audio aplikasi akan dihentikan dan antrean dikosongkan.",
-									"Hentikan",
-									func() {
-										m.stopAppCapture()
-										m.setStatus("info", "Siaran audio HP dihentikan.")
-									},
-								)
-							})
-							ui.Show(func() bool { return m.captureStatsText.Get() != "" }, func() {
-								ui.Text(func() string { return m.captureStatsText.Get() }).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(mColorTextMuted))
-							})
-						}, func() {
-							ui.Button("Siarkan audio HP").Style(mPrimaryBtn()).OnClick(m.startAppCapture)
-						})
-					})
-					mDivider()
-					ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-						ui.Button("Pilih WAV").Style(mSecondaryBtn(), s.Grow(1), s.Shrink(1)).OnClick(m.pickTrack)
-						ui.Button("Jeda / lanjut").Style(mSecondaryBtn(), s.Grow(1), s.Shrink(1)).OnClick(func() {
-							if m.start.IsZero() {
-								m.resumeTrack()
-							} else {
-								m.pauseTrack()
-							}
-						})
-					})
-					ui.Dynamic(func() {
-						peers := *m.activePeers.Get()
-						if len(peers) == 0 {
-							return
-						}
-						mDivider()
-						mSectionLabel("SPEAKER TERHUBUNG")
-						for _, item := range peers {
-							peer := item
-							chSig := ui.NewSignal(peer.Channel)
-							ui.Column().Style(
-								s.Width(s.Fill),
-								s.Padding(10),
-								s.Gap(8),
-								s.Radius(8),
-								s.Background(mColorCardSubtle),
-								s.BorderWidth(1),
-								s.BorderColor(mColorDivider),
-							).Children(func() {
-								ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
-									ui.Column().Style(s.Gap(1), s.Grow(1), s.Shrink(1)).Children(func() {
-										ui.Text(peerDisplayName(peer)).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(mColorText))
-										ui.Text(peer.IP).Style(s.FontSize(11), s.TextColor(mColorTextMuted))
-									})
-									ui.Button("Lupakan").Style(mDangerBtn(), s.Height(30), s.PaddingX(10)).OnClick(func() {
-										m.askConfirm(
-											"Lupakan "+peerDisplayName(peer)+"?",
-											"Koneksi speaker akan diputus dan izin sambung ulang dicabut.",
-											"Lupakan",
-											func() { m.forgetHostPeer(peer.Code) },
-										)
-									})
-								})
-								ui.Segmented(chSig, lan.Channels[:]...).FillEqually().Label("Kanal " + peerDisplayName(peer))
-								ui.Watch(func() int { return chSig.Get() }, func(v, prev int) {
-									if shouldUpdatePeerChannel(peer.Channel,prev,v) {
-										m.setPeerChannel(peer.Code, v)
-									}
-								})
-							})
-						}
-					})
-					ui.Button("Tutup host").Style(mDangerBtn()).OnClick(func() {
-						m.askConfirm(
-							"Tutup host LAN?",
-							"Seluruh speaker yang terhubung ke host ini akan terputus.",
-							"Tutup host",
-							func() { m.stop(); m.setStatus("info", "Host ditutup") },
-						)
-					})
-				}, func() {
-					ui.Show(func() bool { return !m.connected.Get() }, func() {
-						mSectionLabel("TEMUKAN ATAU GABUNG HOST")
-						ui.Show(m.searching, func() {
-							ui.Row().Style(s.Width(s.Fill), s.Height(46), s.Align(s.Center), s.Justify(s.Center), s.Radius(8), s.Background(mColorAccentTint), s.BorderWidth(1), s.BorderColor(mColorAccentLine)).Children(func() {
-								ui.Text("Mencari selama 3 detik...").Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(mColorAccent))
-							})
-						}, func() {
-							ui.Button("Cari host").Style(mPrimaryBtn()).OnClick(m.search)
-						})
-						ui.Dynamic(func() {
-							list := *m.results.Get()
-							if len(list) > 0 {
-								ui.Text("Cocokkan sidik jari di layar host sebelum bergabung.").Style(s.FontSize(12), s.TextColor(mColorTextMuted))
-							}
-							for _, item := range list {
-								cand := item
-								ui.Column().Style(
-									s.Width(s.Fill),
-									s.Padding(12),
-									s.Gap(8),
-									s.Radius(8),
-									s.Background(mColorCardSubtle),
-									s.BorderWidth(1),
-									s.BorderColor(mColorAccentLine),
-								).Children(func() {
-									ui.Text(cand.IP).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(mColorText))
-									ui.Text(cand.Pin).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(mColorAccent))
-									ui.Button("Cocok, gabung "+cand.IP).Style(mPrimaryBtn(), s.Height(40)).OnClick(func() {
-										m.address.Set(cand.IP + "#" + cand.Pin)
-										m.join()
-									})
-								})
-							}
-						})
-						mDivider()
-						ui.Text("Atau masukkan alamat manual").Style(s.FontSize(12), s.TextColor(mColorTextMuted))
-						ui.TextInput(m.address).Label("Alamat host").Placeholder("IP#sidik-jari").Style(mInputStyle())
-						ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
-							ui.Button("Gabung").Style(mSecondaryBtn(), s.Grow(1), s.Shrink(1)).OnClick(m.join)
-							ui.Button("Host LAN").Style(mSecondaryBtn(), s.Grow(1), s.Shrink(1)).OnClick(m.openHost)
-						})
-					}, func() {
-						mSectionLabel("KONTROL SPEAKER")
-						ui.Show(m.paused, func() {
-							ui.Button("Lanjut").Style(mPrimaryBtn()).OnClick(func() { m.command(mygo.MediaPlay) })
-						}, func() {
-							ui.Button("Jeda HP").Style(mPrimaryBtn()).OnClick(func() { m.command(mygo.MediaPause) })
-						})
-						ui.Button("Putuskan").Style(mDangerBtn()).OnClick(func() {
-							m.askConfirm(
-								"Putuskan dari host?",
-								"Pemutaran speaker pada HP ini akan dihentikan.",
-								"Putuskan",
-								func() { m.command(mygo.MediaStop) },
-							)
-						})
-					})
-				})
-			})
+}
 
-			// Audio & Sync Card
-			mCard(func() {
-				mSectionLabel("AUDIO & SINKRONISASI")
-				ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
-					ui.Text("Volume HP").Style(s.FontSize(13), s.TextColor(mColorText))
-					ui.Text(func() string { return fmt.Sprintf("%.0f%%", m.volume.Get()*100) }).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(mColorAccent), s.FontFeatures("tnum"))
-				})
-				ui.Slider(m.volume, 0, 1).Style(s.Width(s.Fill))
-				mDivider()
-				ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
-					ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
-						ui.Icon(mIconLatency).Style(s.Width(16), s.Height(16), s.TextColor(mColorAccent))
-						ui.Text("Koreksi tambahan").Style(s.FontSize(13), s.TextColor(mColorText))
-					})
-					ui.Text(func() string { return fmt.Sprintf("%+.0f ms", m.trim.Get()) }).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(mColorAccent), s.FontFeatures("tnum"))
-				})
-				ui.Slider(m.trim, -10, 350).Style(s.Width(s.Fill))
-				ui.Show(func() bool { return m.autoTrimText.Get() != "" }, func() {
-					ui.Text(func() string { return m.autoTrimText.Get() }).Style(s.FontSize(12), s.TextColor(mColorAccent), s.FontFeatures("tnum"))
-				})
-				mDivider()
-				ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
-					ui.Icon(mIconStereo).Style(s.Width(16), s.Height(16), s.TextColor(mColorAccent))
-					ui.Text("Kanal speaker").Style(s.FontSize(13), s.TextColor(mColorText))
-				})
-				ui.Show(func() bool { return m.hostChannelText.Get() != "" }, func() {
-					ui.Text(func() string { return m.hostChannelText.Get() }).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(mColorAccent))
-				}, func() {
-					ui.Segmented(m.channel, lan.Channels[:]...).FillEqually().Label("Kanal")
-				})
-			})
+func (m *mobile) approval() {
+	ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+		ui.Button("Izinkan").Style(mPrimaryBtn(), s.Grow(1), s.Shrink(1)).Disabled(func() bool { return !m.hasPending.Get() }).OnClick(func() { m.decide(true) })
+		ui.Button("Tolak").Style(mDangerBtn(), s.Grow(1), s.Shrink(1)).Disabled(func() bool { return !m.hasPending.Get() }).OnClick(func() { m.decide(false) })
+	})
 
-			// App Updates Card
-			mCard(func() {
-				mSectionLabel("PEMBARUAN APLIKASI")
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
-					ui.Column().Style(s.Gap(2), s.Grow(1), s.Shrink(1)).Children(func() {
-						ui.Text("Soryvu v"+update.Version).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(mColorText))
-						ui.Text("Rilis resmi GitHub").Style(s.FontSize(12), s.TextColor(mColorTextMuted))
-					})
-					ui.Button(m.updates.Label).Style(mSecondaryBtn(), s.Width(168), s.Height(38)).OnClick(m.updates.Check)
-				})
-				mDivider()
-				m.updates.Controls()
-			})
+}
 
-			// Security Footer
-			ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(6), s.PaddingTop(2)).Children(func() {
-				ui.Icon(mIconShield).Style(s.Width(13), s.Height(13), s.TextColor(mColorAccent))
-				ui.Text("TLS 1.3 · Trim -10 hingga +350 ms").Style(s.FontSize(12), s.TextColor(mColorTextMuted))
+func (m *mobile) broadcast() {
+	ui.Show(m.captureSupported, func() {
+		mDivider()
+		ui.Show(m.capturing, func() {
+			ui.Button(m.liveAction).Style(mPrimaryBtn()).OnClick(m.toggleLive)
+			ui.Button("Hentikan siaran audio HP").Style(mDangerBtn()).OnClick(func() {
+				m.askConfirm(
+					"Hentikan siaran audio HP?",
+					"Capture audio aplikasi akan dihentikan dan antrean dikosongkan.",
+					"Hentikan",
+					func() {
+						m.stopAppCapture()
+						m.setStatus("info", "Siaran audio HP dihentikan.")
+					},
+				)
 			})
+			ui.Show(func() bool { return m.captureStatsText.Get() != "" }, func() {
+				ui.Text(func() string { return m.captureStatsText.Get() }).Style(s.FontSize(11), s.FontFeatures("tnum"), s.TextColor(mColorTextMuted))
+			})
+		}, func() {
+			ui.Segmented(m.captureTiming, "Cepat", "Stabil").FillEqually().Label("Mode audio")
+			ui.Text("Pilih Stabil jika suara putus-putus.").Style(s.FontSize(12), s.TextColor(mColorTextMuted))
+			ui.Button("Siarkan audio HP").Style(mPrimaryBtn()).OnClick(m.startAppCapture)
+		})
+	})
+	mDivider()
+	ui.Row().Style(s.Width(s.Fill), s.Gap(10)).Children(func() {
+		ui.Button("Pilih WAV").Style(mSecondaryBtn(), s.Grow(1), s.Shrink(1)).OnClick(m.pickTrack)
+		ui.Button(func() string {
+			if m.playing.Get() {
+				return "Jeda"
+			}
+			return "Lanjut"
+		}).Disabled(func() bool { return !m.trackOpen.Get() }).Style(mSecondaryBtn(), s.Grow(1), s.Shrink(1)).OnClick(func() {
+			if m.start.IsZero() {
+				m.resumeTrack()
+			} else {
+				m.pauseTrack()
+			}
 		})
 	})
 
+}
+
+func (m *mobile) peerList() {
+	ui.Dynamic(func() {
+		peers := *m.activePeers.Get()
+		if len(peers) == 0 {
+			return
+		}
+		mDivider()
+		m.stereoMap(peers)
+		for _, item := range peers {
+			peer := item
+			chSig := ui.NewSignal(peer.Channel)
+			ui.Column().Style(
+				s.Width(s.Fill),
+				s.Padding(10),
+				s.Gap(8),
+				s.Radius(14),
+				s.Background(mColorCardSubtle),
+				s.BorderWidth(1),
+				s.BorderColor(mColorDivider),
+			).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(8)).Children(func() {
+					ui.Column().Style(s.Gap(1), s.Grow(1), s.Shrink(1)).Children(func() {
+						ui.Text(peerDisplayName(peer)).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(mColorText))
+						ui.Text(peer.IP).Style(s.FontSize(11), s.TextColor(mColorTextMuted))
+					})
+					ui.Button("Lupakan").Style(mDangerBtn(), s.Width(90), s.Height(48), s.PaddingX(10)).OnClick(func() {
+						m.askConfirm(
+							"Lupakan "+peerDisplayName(peer)+"?",
+							"Koneksi speaker akan diputus dan izin sambung ulang dicabut.",
+							"Lupakan",
+							func() { m.forgetHostPeer(peer.Code) },
+						)
+					})
+				})
+				ui.Segmented(chSig, lan.Channels[:]...).FillEqually().Label("Kanal " + peerDisplayName(peer))
+				ui.Watch(func() int { return chSig.Get() }, func(v, prev int) {
+					if shouldUpdatePeerChannel(peer.Channel, prev, v) {
+						m.setPeerChannel(peer.Code, v)
+					}
+				})
+			})
+		}
+	})
+
+}
+
+func (m *mobile) findHost() {
+	ui.Show(m.searching, func() {
+		ui.Row().Style(s.Width(s.Fill), s.Height(50), s.Align(s.Center), s.Justify(s.Center), s.Radius(14), s.Background(mColorAccentTint), s.BorderWidth(1), s.BorderColor(mColorAccentLine)).Children(func() {
+			ui.Text("Mencari selama 3 detik...").Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(mColorAccent))
+		})
+	}, func() {
+		ui.Button("Cari host").Style(mPrimaryBtn()).OnClick(m.search)
+	})
+	ui.Dynamic(func() {
+		list := *m.results.Get()
+		if len(list) > 0 {
+			ui.Text("Cocokkan sidik jari di layar host sebelum bergabung.").Style(s.FontSize(12), s.TextColor(mColorTextMuted))
+		}
+		for _, item := range list {
+			cand := item
+			ui.Column().Style(
+				s.Width(s.Fill),
+				s.Padding(12),
+				s.Gap(8),
+				s.Radius(14),
+				s.Background(mColorCardSubtle),
+				s.BorderWidth(1),
+				s.BorderColor(mColorAccentLine),
+			).Children(func() {
+				ui.Text(cand.IP).Style(s.FontSize(14), s.FontWeight(s.Semibold), s.TextColor(mColorText))
+				ui.Text(cand.Pin).Style(s.FontSize(12), s.FontFeatures("tnum"), s.TextColor(mColorAccent))
+				ui.Button("Cocok, gabung "+cand.IP).Style(mPrimaryBtn(), s.Height(40)).OnClick(func() {
+					m.address.Set(cand.IP + "#" + cand.Pin)
+					m.join()
+				})
+			})
+		}
+	})
+	mDivider()
+	ui.Text("Atau masukkan alamat manual").Style(s.FontSize(12), s.TextColor(mColorTextMuted))
+	ui.TextInput(m.address).Label("Alamat host").Placeholder("IP#sidik-jari").Style(mInputStyle())
+	ui.Button("Gabung").Style(mSecondaryBtn()).OnClick(m.join)
+}
+
+func (m *mobile) receiverControls() {
+	ui.Show(m.paused, func() {
+		ui.Button("Lanjut").Style(mPrimaryBtn()).OnClick(func() { m.command(mygo.MediaPlay) })
+	}, func() {
+		ui.Button("Jeda HP").Style(mPrimaryBtn()).OnClick(func() { m.command(mygo.MediaPause) })
+	})
+	ui.Button("Putuskan").Style(mDangerBtn()).OnClick(func() {
+		m.askConfirm(
+			"Putuskan dari host?",
+			"Pemutaran speaker pada HP ini akan dihentikan.",
+			"Putuskan",
+			func() { m.command(mygo.MediaStop) },
+		)
+	})
+
+}
+
+func (m *mobile) audioControls() {
+	mCard(func() {
+		mSectionLabel("AUDIO & SINKRONISASI")
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
+			ui.Text("Volume HP").Style(s.FontSize(13), s.TextColor(mColorText))
+			ui.Text(func() string { return fmt.Sprintf("%.0f%%", m.volume.Get()*100) }).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(mColorAccent), s.FontFeatures("tnum"))
+		})
+		ui.Slider(m.volume, 0, 1).Style(s.Width(s.Fill))
+		mDivider()
+		ui.Row().Style(s.Width(s.Fill), s.Justify(s.SpaceBetween), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+				ui.Icon(mIconLatency).Style(s.Width(16), s.Height(16), s.TextColor(mColorAccent))
+				ui.Text("Sinkronisasi").Style(s.FontSize(13), s.TextColor(mColorText))
+			})
+			ui.Text(func() string { return fmt.Sprintf("%+.0f ms", m.trim.Get()) }).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(mColorAccent), s.FontFeatures("tnum"))
+		})
+		ui.Slider(m.trim, -10, 350).Style(s.Width(s.Fill))
+		m.trimButtons()
+		ui.Show(func() bool { return m.autoTrimText.Get() != "" }, func() {
+			ui.Text(func() string { return m.autoTrimText.Get() }).Style(s.FontSize(12), s.TextColor(mColorAccent), s.FontFeatures("tnum"))
+		})
+		mDivider()
+		ui.Row().Style(s.Align(s.Center), s.Gap(6)).Children(func() {
+			ui.Icon(mIconStereo).Style(s.Width(16), s.Height(16), s.TextColor(mColorAccent))
+			ui.Text("Kanal speaker").Style(s.FontSize(13), s.TextColor(mColorText))
+		})
+		ui.Show(func() bool { return m.hostChannelText.Get() != "" }, func() {
+			ui.Text(func() string { return m.hostChannelText.Get() }).Style(s.FontSize(12), s.FontWeight(s.Semibold), s.TextColor(mColorAccent))
+		}, func() {
+			ui.Segmented(m.channel, lan.Channels[:]...).FillEqually().Label("Kanal")
+		})
+	})
+
+}
+
+func (m *mobile) updateControls() {
+	mCard(func() {
+		mSectionLabel("PEMBARUAN APLIKASI")
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.SpaceBetween), s.Gap(10)).Children(func() {
+			ui.Column().Style(s.Gap(2), s.Grow(1), s.Shrink(1)).Children(func() {
+				ui.Text("Soryvu v"+update.Version).Style(s.FontSize(13), s.FontWeight(s.Medium), s.TextColor(mColorText))
+				ui.Text("Rilis resmi GitHub").Style(s.FontSize(12), s.TextColor(mColorTextMuted))
+			})
+			ui.Button(m.updates.Label).Style(mSecondaryBtn(), s.Width(168), s.Height(38)).OnClick(m.updates.Check)
+		})
+		mDivider()
+		m.updates.Controls()
+	})
+
+	// Security Footer
+	ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(6), s.PaddingTop(2)).Children(func() {
+		ui.Icon(mIconShield).Style(s.Width(13), s.Height(13), s.TextColor(mColorAccent))
+		ui.Text("TLS 1.3 · Trim -10 hingga +350 ms").Style(s.FontSize(12), s.TextColor(mColorTextMuted))
+	})
+
+}
+
+func (m *mobile) view() {
+	ctx := ui.Current()
+	ui.DynamicOn(func() int { return m.palette.Get() }, func(i int) {
+		applyPalette(palettes[i])
+		ctx.SetTheme(mobileTheme())
+		m.layout()
+		m.updates.Dialogs()
+		m.confirmDialog()
+		m.paletteSheet()
+	})
 	saveCurrentPrefs := func() {
 		saveMobilePrefs(m.prefsPath, mobilePrefs{
-			Volume:  m.volume.Peek(),
+			Palette: palettes[m.palette.Peek()].name, Volume: m.volume.Peek(),
 			Trim:    m.trim.Peek(),
 			Channel: m.channel.Peek(),
 		})
 	}
+	ui.Watch(func() int { return m.palette.Get() }, func(v, prev int) {
+		if v != prev {
+			saveCurrentPrefs()
+		}
+	})
 	ui.Watch(func() float64 { return m.volume.Get() }, func(v, prev float64) {
 		if m.receiver != nil {
 			m.receiver.Volume(int(v * 100))
@@ -855,8 +835,7 @@ func (m *mobile) view() {
 			saveCurrentPrefs()
 		}
 	})
-	m.updates.Dialogs()
-	m.confirmDialog()
+
 }
 
 func main() {
@@ -876,7 +855,7 @@ func main() {
 			Title:           "Soryvu",
 			Width:           400,
 			Height:          780,
-			BackgroundColor: "#10161A",
+			BackgroundColor: palettes[m.palette.Peek()].bg,
 			Content:         ui.View(m.view),
 		})
 		go func() {
