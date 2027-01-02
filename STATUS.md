@@ -1,10 +1,10 @@
 # Status — Soryvu
 
-2 Januari 2027 · Rilis publik `v0.6.7` (Windows x64 & Android ARM64)
+2 Januari 2027 · Rilis publik `v0.7.0` (Windows x64 & Android ARM64)
 
 ## Rencana
 
-- Berjalan · Prerelease `v0.7.0-beta.1` · Android sebagai sumber audio LAN (`docs/planning/ANDROID-HOST.md`, backlog AH01–AH06). Build bertanda tangan release key (Windows & Android ARM64) dipublikasikan sebagai **prerelease** dari branch `feat/android-host-v0.7.0` (tidak menggantikan `v0.6.7` di auto-updater stabil). Validasi fisik pada `I2216`, `Redmi Pad SE`, dan `Windows` masih pending sebelum merge ke `main` sebagai rilis stabil.
+- Selesai · v0.7.0 · Android sebagai sumber audio LAN (`docs/planning/ANDROID-HOST.md`, backlog AH01–AH06) di-merge ke `main` dan dirilis (plugin `mobile/playbackcapture`, session manager `mobile/capture.go`, discovery desktop `lan.Nearby()`, konsolidasi `FileReconnectStore`, kontrol multispeaker Host Android, serta 14 perbaikan audit). Pengukuran fisik jangka panjang & kalibrasi otomatis Android Host tetap dicatat sebagai tindak lanjut.
 
 - Selesai · v0.6.7 · Stabilitas desktop, kalibrasi langsung mode **Siarkan sistem**, dan perapian `CHANGELOG.md` sudah di-merge ke `main` dan dirilis (`abae9cc`).
 
