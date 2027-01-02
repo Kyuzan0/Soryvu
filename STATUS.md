@@ -1,12 +1,12 @@
 # Status — Soryvu
 
-1 Januari 2027 · Rilis publik `v0.6.2` (Windows x64 & Android ARM64)
+2 Januari 2027 · Rilis publik `v0.7.0` (Windows x64 & Android ARM64)
 
 ## Rencana
 
-- Berjalan · v0.6.7 · Kalibrasi Siarkan sistem sudah masuk main. Redmi Pad SE tersambung melalui ADB dan paket Soryvu belum terpasang. Uji akustik menunggu APK terpasang di perangkat uji. Pada pemeriksaan desktop terakhir, PC masih menggunakan build dari `build/direct-test`.
+- Selesai · v0.7.0 · Android sebagai sumber audio LAN (`docs/planning/ANDROID-HOST.md`, backlog AH01–AH06) di-merge ke `main` dan dirilis (plugin `mobile/playbackcapture`, session manager `mobile/capture.go`, discovery desktop `lan.Nearby()`, konsolidasi `FileReconnectStore`, kontrol multispeaker Host Android, serta 14 perbaikan audit). Pengukuran fisik jangka panjang & kalibrasi otomatis Android Host tetap dicatat sebagai tindak lanjut.
 
-**Berjalan · Stabilitas v0.6.7** — Implementasi lokal di fix/desktop-stability-v067 untuk 16 kasus audit. Build uji di build/stability-test masih bernomor 0.6.6. Validasi fisik dua HP dan race detector masih terbuka. Belum ada pemasangan atau publikasi.
+- Selesai · v0.6.7 · Stabilitas desktop, kalibrasi langsung mode **Siarkan sistem**, dan perapian `CHANGELOG.md` sudah di-merge ke `main` dan dirilis (`abae9cc`).
 
 **Selesai · Audit logika v0.6.6** — docs/AUDIT-LOGIC-v066.md dan docs/logic-regression-v066.patch berisi 12 skenario bermasalah dan satu kontrol. Perbaikan dan tes ada di branch stabilitas.
 
@@ -61,6 +61,10 @@
 - Pengukuran fisik 2 perangkat nyata tetap memerlukan perangkat Android fisik & perekam stereo.
 
 ## Verifikasi
+
+- Audit host Android · npm run verify, go test -count=1 ./... dengan SORYVU_PREVIEW=1, build MyGo Windows amd64 dan APK debug ARM64 0.6.7 lulus. Manifest APK diperiksa dengan aapt. Tes ProjectKit sempat gagal karena lock Gradle, lulus setelah cache .mygo dikecualikan dari salinan fixture. Belum ada instalasi atau pengukuran fisik. Lanjutkan uji izin, layar terkunci, Stop dan selisih akustik dua penerima.
+
+- Audit host Android · `go test -count=1 ./internal/lan ./mobile` lulus di Windows. Penangkapan audio aplikasi dan perilaku layar terkunci belum diuji di perangkat karena jalur tersebut belum tersedia.
 
 - ADB · `adb devices -l` mendeteksi Redmi Pad SE (Android 15, ARM64). `pm list packages -u` dan `pm path --user 0 local.soryvu.receiver` tidak menemukan Soryvu. APK lokal v0.6.7 ARM64 tersedia. Uji akustik belum dijalankan.
 

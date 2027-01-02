@@ -1,0 +1,21 @@
+{
+  "mobile": {
+    "id": "playbackcapture",
+    "android": {
+      "sources": ["android/*.kt"],
+      "class": "PlaybackCapturePlugin",
+      "permissions": [
+        "RECORD_AUDIO",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_MEDIA_PROJECTION",
+        "POST_NOTIFICATIONS",
+        "WAKE_LOCK",
+        "ACCESS_WIFI_STATE"
+      ],
+      "application": [
+        "<service android:name=\"dev.mygo.PlaybackCaptureService\" android:foregroundServiceType=\"mediaProjection\" android:exported=\"false\" />",
+        "<receiver android:name=\"dev.mygo.PlaybackCaptureAction\" android:exported=\"false\" />"
+      ]
+    }
+  }
+}

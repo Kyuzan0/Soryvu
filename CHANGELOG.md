@@ -8,6 +8,16 @@ Format mengikuti [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) dan ve
 
 ## [Unreleased]
 
+## [0.7.0] - 2027-01-02
+
+### Added
+
+- Host Android 10+ dapat menyiarkan audio aplikasi yang mengizinkan capture ke speaker LAN. Windows dapat mencari host lewat UDP. Pengujian fisik lintas perangkat masih tertunda.
+
+### Fixed
+
+- Sesi lama tidak lagi menghentikan sesi capture baru. Blok audio kedaluwarsa dibuang dan pemilihan kanal tidak dikirim ulang saat kartu speaker muncul.
+
 ## [0.6.7] - 2027-01-02
 
 ### Changed

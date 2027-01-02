@@ -1079,7 +1079,9 @@ test("init-project: full-copy cleanup removes template assets, resets skeletons,
     recursive: true,
     filter: (src) => {
       const rel = path.relative(repoRoot, src).split(path.sep).join("/");
-      return rel !== "build" && !rel.startsWith(".git/") && rel !== ".git" && !rel.startsWith("node_modules");
+      // MyGo's generated Android workspace contains live Gradle lock files.
+      return rel !== "build" && !rel.split("/").includes(".mygo") &&
+        !rel.startsWith(".git/") && rel !== ".git" && !rel.startsWith("node_modules");
     },
   });
 
